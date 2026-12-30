@@ -8,6 +8,7 @@ export default defineConfig({
       // Local dev: forward API calls to the Flask backend (cd api && python index.py)
       '/data': 'http://127.0.0.1:5000',
       '/override': 'http://127.0.0.1:5000',
+      '/rank': 'http://127.0.0.1:5000',
     },
   },
 })

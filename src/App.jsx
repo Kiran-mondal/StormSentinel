@@ -11,6 +11,14 @@ const ALERT_RADIUS_STEP = 5;
 const ALERT_RADIUS_DEFAULT = 25;
 const ALERT_COOLDOWN_MS = 60000;
 
+// Colour of the risk pill in the pinned-city ranking.
+const RISK_BADGE = {
+  CRITICAL: 'bg-red-500/20 text-red-300 border border-red-400/40',
+  ELEVATED: 'bg-yellow-400/15 text-yellow-300 border border-yellow-400/30',
+  LOW: 'bg-green-400/10 text-green-300 border border-green-400/25',
+  UNKNOWN: 'bg-slate-500/20 text-slate-400 border border-slate-500/30',
+};
+
 // --- আইকনিক শহর ও দেশের ছবির ডেটাবেস ---
 const regionalLandmarks = {
   "london": "https://images.unsplash.com/photo-1513635269975-59663e0ac1ad?auto=format&fit=crop&w=300&q=80",
@@ -153,6 +161,7 @@ export default function App() {
   
   const [savedLocations, setSavedLocations] = useState([]);
   const [showBookmarks, setShowBookmarks] = useState(false);
+  const [ranked, setRanked] = useState(null);
   const [lightning, setLightning] = useState({ status: 'connecting', count: 0, nearest: null, recent: [] });
   const [alert, setAlert] = useState(null);
   const [notifyState, setNotifyState] = useState(
@@ -331,6 +340,25 @@ export default function App() {
     return () => clearTimeout(t);
   }, [alert]);
 
+  // Danger ranking: when the pinned list opens, ask the API for every saved
+  // city in one request and show them stormiest first.
+  useEffect(() => {
+    if (!showBookmarks || savedLocations.length === 0) return;
+    let alive = true;
+    setRanked(null);
+    fetch('/rank', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        places: savedLocations.map((s) => ({ name: s.name, lat: s.lat, lon: s.lon })),
+      }),
+    })
+      .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`))))
+      .then((d) => { if (alive) setRanked(d.places || []); })
+      .catch(() => { if (alive) setRanked(null); });
+    return () => { alive = false; };
+  }, [showBookmarks, savedLocations]);
+
   const isCurrentlySaved = savedLocations.some(s => s.name === weatherData?.location);
 
   return (
@@ -380,22 +408,37 @@ export default function App() {
           {savedLocations.length === 0 ? (
             <p className="text-xs text-slate-400">No locations saved yet. Click the 📍 icon next to a location name to save it.</p>
           ) : (
-            <div className="space-y-2">
-              {savedLocations.map((loc, idx) => (
-                <div 
-                  key={idx} 
-                  className="flex justify-between items-center bg-white/5 hover:bg-white/10 p-2.5 rounded-xl cursor-pointer border border-transparent hover:border-cyan-400/30 transition group" 
-                  onClick={() => { fetchWeather('', loc.lat, loc.lon); setShowBookmarks(false); }}
-                >
-                  <p className="text-sm font-semibold text-white truncate w-3/4">{loc.name}</p>
-                  <button 
-                    onClick={(e) => { e.stopPropagation(); toggleSaveLocation(loc); }} 
-                    className="text-slate-500 hover:text-red-400 transition opacity-0 group-hover:opacity-100 text-xs"
-                    title="Remove"
-                  >✖</button>
-                </div>
-              ))}
-            </div>
+            <>
+              <p className="text-[10px] text-slate-500 mb-2">{ranked ? 'Stormiest first' : 'Ranking…'}</p>
+              <div className="space-y-2">
+                {(ranked || savedLocations).map((loc, idx) => (
+                  <div 
+                    key={loc.name + idx} 
+                    className="flex justify-between items-center gap-2 bg-white/5 hover:bg-white/10 p-2.5 rounded-xl cursor-pointer border border-transparent hover:border-cyan-400/30 transition group" 
+                    onClick={() => { fetchWeather('', loc.lat, loc.lon); setShowBookmarks(false); }}
+                  >
+                    <div className="min-w-0 flex-1">
+                      <p className="text-sm font-semibold text-white truncate">{loc.name}</p>
+                      {loc.risk && (
+                        <p className="text-[10px] text-slate-400">
+                          {Math.round(loc.temp)}°C · {Math.round(loc.wind)} km/h
+                        </p>
+                      )}
+                    </div>
+                    {loc.risk && (
+                      <span className={`text-[9px] font-bold px-2 py-0.5 rounded-full shrink-0 ${RISK_BADGE[loc.risk] || RISK_BADGE.UNKNOWN}`}>
+                        {loc.risk}
+                      </span>
+                    )}
+                    <button 
+                      onClick={(e) => { e.stopPropagation(); toggleSaveLocation(loc); }} 
+                      className="text-slate-500 hover:text-red-400 transition opacity-0 group-hover:opacity-100 text-xs"
+                      title="Remove"
+                    >✖</button>
+                  </div>
+                ))}
+              </div>
+            </>
           )}
         </div>
       )}

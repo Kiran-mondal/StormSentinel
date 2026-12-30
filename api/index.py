@@ -2,6 +2,7 @@ import os
 import sys
 import re
 import time
+from concurrent.futures import ThreadPoolExecutor
 from flask import Flask, jsonify, request
 
 # Vercel-কে বলে দেওয়া হচ্ছে যেন সে 'api' ফোল্ডারের ভেতরের ফাইলগুলোকেও চিনে নেয়
@@ -172,6 +173,56 @@ def get_data():
         "lat": live_data.get("lat", lat),
         "lon": live_data.get("lon", lon)
     })
+
+# --- Saved-city danger ranking ------------------------------------------------
+# One request for the whole pinned list: the browser sends the saved places and
+# gets them back sorted, stormiest first. The lookups run in parallel so a list
+# of ten does not take ten round trips in a row.
+RISK_ORDER = {"CRITICAL": 0, "ELEVATED": 1, "LOW": 2, "UNKNOWN": 3}
+MAX_RANK_PLACES = 12
+
+
+def _rank_one(place):
+    try:
+        lat = float(place.get("lat"))
+        lon = float(place.get("lon"))
+    except (TypeError, ValueError, AttributeError):
+        return None
+    if not (-90.0 <= lat <= 90.0 and -180.0 <= lon <= 180.0):
+        return None
+    name = sanitize_string(place.get("name"), max_len=40) or "Unknown"
+    data = get_real_storm_data(lat=lat, lon=lon)
+    return {
+        "name": name,
+        "lat": lat,
+        "lon": lon,
+        "risk": data.get("risk", "UNKNOWN"),
+        "temp": data.get("temperature", 0),
+        "wind": data.get("wind", 0),
+        "rain_chance": data.get("rain_chance", 0),
+        "status": data.get("status", ""),
+    }
+
+
+@app.route("/rank", methods=["POST"])
+def rank_places():
+    client_ip = request.headers.get('X-Forwarded-For', request.remote_addr)
+    if is_rate_limited(client_ip):
+        return jsonify({"error": "Rate limit exceeded"}), 429
+
+    body = request.get_json(silent=True) or {}
+    places = body.get("places")
+    if not isinstance(places, list) or not places:
+        return jsonify({"error": "No places to rank"}), 400
+    if len(places) > MAX_RANK_PLACES:
+        return jsonify({"error": f"At most {MAX_RANK_PLACES} places"}), 400
+
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        rows = [row for row in pool.map(_rank_one, places) if row]
+
+    rows.sort(key=lambda r: (RISK_ORDER.get(r["risk"], 3), -r["rain_chance"], -r["wind"]))
+    return jsonify({"places": rows})
+
 
 if __name__ == '__main__':
     port = int(os.environ.get("PORT", 5000))

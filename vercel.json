@@ -2,6 +2,7 @@
   "rewrites": [
     { "source": "/data", "destination": "/api/index" },
     { "source": "/override", "destination": "/api/index" },
+    { "source": "/rank", "destination": "/api/index" },
     { "source": "/(.*)", "destination": "/index.html" }
   ]
 }

@@ -16,6 +16,7 @@ StormSentinel has evolved into a next-generation, cross-platform weather trackin
 - **Live Lightning Strikes:** a direct WebSocket to the Blitzortung.org community network shows the nearest strike with its distance and direction, the strike count in the last 15 minutes within 300 km, and recent strikes as dots on the globe (strikes by Blitzortung.org contributors, non-commercial use). A strike inside the alert radius (a slider in the panel, 5–100 km, default 25 km, saved in the browser) raises a red banner, a browser notification (once allowed) and a phone vibration, at most once a minute.
 - **Auto GPS & Reverse Geocoding:** Automatically detects user location and resolves precise city/region names using BigDataCloud API.
 - **Unlimited Pinned Locations:** Save and manage favorite cities seamlessly using local storage functionality.
+- **Saved-city danger ranking:** Opening the pinned list asks the API once for every saved city and sorts them stormiest first, each with its temperature, wind and a risk pill.
 - **Manual Override System:** A secure 'Correct Data' panel for manual data adjustments and system overrides.
 - **Telegram Web App Ready:** Native integration with Telegram's Mini App ecosystem with built-in navigation handling.
 - **Serverless Architecture:** Optimized for Vercel deployment with dedicated Python API routes handling backend logic.
