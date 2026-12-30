@@ -16,11 +16,21 @@ def get_real_storm_data(city=None, lat=None, lon=None):
         if clean_city:
             geo_url = "https://geocoding-api.open-meteo.com/v1/search"
             # SECURITY FIX: Using params dictionary to prevent URL Parameter Pollution
-            geo_res = requests.get(geo_url, params={"name": clean_city, "count": 1}, timeout=5).json()
-            if "results" in geo_res and len(geo_res["results"]) > 0:
+            try:
+                geo_res = requests.get(geo_url, params={"name": clean_city, "count": 1}, timeout=5).json()
+            except Exception:
+                geo_res = {}
+            if isinstance(geo_res, dict) and geo_res.get("results"):
                 lat = float(geo_res["results"][0]["latitude"])
                 lon = float(geo_res["results"][0]["longitude"])
                 location_name = sanitize_city(geo_res["results"][0]["name"])
+            elif lat is not None and lon is not None:
+                # The name is only a label (the browser reverse-geocodes a
+                # place like "Andaman Sea", which is not a city). The
+                # coordinates it sent are still good, so use them.
+                lat = max(-90.0, min(90.0, float(lat)))
+                lon = max(-180.0, min(180.0, float(lon)))
+                location_name = clean_city
             else:
                 return {"error": "City not found"}
         elif lat is not None and lon is not None:

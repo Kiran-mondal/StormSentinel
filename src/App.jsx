@@ -417,7 +417,7 @@ const Earth = ({ weatherData, targetCoords, onGlobeClick, strikes }) => {
           occlude={[sphereRef]} 
           onOcclude={setHidden} 
         >
-          <div className={`pointer-events-none transform -translate-y-12 transition-opacity duration-300 ${hidden ? 'opacity-0' : 'opacity-100'}`}>
+          <div className={`pointer-events-none hidden md:block transform -translate-y-12 transition-opacity duration-300 ${hidden ? 'opacity-0' : 'opacity-100'}`}>
             <div className="relative w-40 h-16 rounded-xl border border-cyan-400/50 shadow-[0_0_20px_rgba(76,215,246,0.5)] overflow-hidden flex flex-col justify-center text-center">
               <div 
                 className="absolute inset-0 bg-cover bg-center opacity-60 mix-blend-screen transition-all duration-500"
@@ -502,6 +502,7 @@ export default function App() {
           wind: Math.floor(Math.random() * 40) + 5,
           status: "Clear (Simulated)",
           risk: "LOW",
+          simulated: true,
           lat: lat || data.lat,
           lon: lon || data.lon
         };
@@ -684,7 +685,7 @@ export default function App() {
 
       {/* Lightning alert banner */}
       {alert && (
-        <div className="absolute top-20 left-1/2 -translate-x-1/2 z-30 bg-red-500/20 border border-red-400/60 backdrop-blur-md px-4 py-2.5 rounded-2xl shadow-[0_0_25px_rgba(248,113,113,0.35)] pointer-events-none text-center">
+        <div className="absolute top-24 md:top-20 left-1/2 -translate-x-1/2 z-30 bg-red-500/20 border border-red-400/60 backdrop-blur-md px-4 py-2.5 rounded-2xl shadow-[0_0_25px_rgba(248,113,113,0.35)] pointer-events-none text-center">
           <p className="text-red-200 text-sm font-semibold">⚡ {alert.text}</p>
           <p className="text-[10px] text-red-300/80">{new Date(alert.id).toLocaleTimeString()}</p>
         </div>
@@ -733,7 +734,7 @@ export default function App() {
       )}
 
       {/* Data Panel */}
-      <div className="absolute bottom-4 left-4 right-4 md:bottom-auto md:top-28 md:w-72 z-10 pointer-events-auto">
+      <div className="absolute bottom-4 left-4 right-4 md:bottom-auto md:top-28 md:w-72 z-10 pointer-events-auto flex flex-col max-h-[58vh] md:max-h-none">
         <div className="flex md:hidden mb-2 gap-2">
           <input 
             type="text" 
@@ -745,11 +746,12 @@ export default function App() {
           />
         </div>
 
-        <div className="bg-white/5 backdrop-blur-md border border-white/10 p-4 rounded-2xl shadow-xl">
+        <div className="bg-white/5 backdrop-blur-md border border-white/10 p-3 md:p-4 rounded-2xl shadow-xl overflow-y-auto md:overflow-visible">
           <div className="flex justify-between items-center mb-3">
             <h2 className="font-semibold text-white text-sm md:text-base">Local Metrics</h2>
-            <span className="flex items-center gap-1.5 text-[9px] md:text-[10px] text-green-400">
-              <span className="w-2 h-2 rounded-full bg-green-400 animate-pulse"></span>LIVE
+            <span className={`flex items-center gap-1.5 text-[9px] md:text-[10px] ${weatherData?.simulated ? 'text-amber-400' : 'text-green-400'}`}>
+              <span className={`w-2 h-2 rounded-full animate-pulse ${weatherData?.simulated ? 'bg-amber-400' : 'bg-green-400'}`}></span>
+              {weatherData?.simulated ? 'SIMULATED' : 'LIVE'}
             </span>
           </div>
 
