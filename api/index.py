@@ -168,6 +168,7 @@ def get_data():
         "pressure": live_data.get("pressure", 0),
         "cape": live_data.get("cape", 0),
         "rain_chance": live_data.get("rain_chance", 0),
+        "trend": live_data.get("trend", []),
         "lat": live_data.get("lat", lat),
         "lon": live_data.get("lon", lon)
     })

@@ -362,6 +362,32 @@ export default function App() {
                 </div>
               </div>
 
+              {Array.isArray(weatherData.trend) && weatherData.trend.length > 1 && (
+                <div className="bg-white/5 border border-white/5 p-2.5 rounded-xl">
+                  <div className="flex justify-between items-center">
+                    <p className="text-[9px] uppercase tracking-widest text-slate-400">Next 24 h · Rain chance</p>
+                    <p className="text-[10px] text-cyan-400 font-semibold">
+                      peak {Math.max(...weatherData.trend.map(p => p.rain))}%
+                    </p>
+                  </div>
+                  <div className="flex items-end gap-[2px] h-12 mt-2">
+                    {weatherData.trend.map((p, i) => (
+                      <div
+                        key={i}
+                        className="flex-1 bg-cyan-400/70 rounded-t-sm hover:bg-cyan-300"
+                        style={{ height: `${Math.max(4, p.rain)}%` }}
+                        title={`${p.time.slice(11, 16)} · rain ${p.rain}% · CAPE ${Math.round(p.cape)} J/kg`}
+                      ></div>
+                    ))}
+                  </div>
+                  <div className="flex justify-between text-[8px] text-slate-500 mt-1">
+                    <span>{weatherData.trend[0].time.slice(11, 16)}</span>
+                    <span>peak CAPE {Math.round(Math.max(...weatherData.trend.map(p => p.cape)))} J/kg</span>
+                    <span>+24h</span>
+                  </div>
+                </div>
+              )}
+
               <button 
                 onClick={() => setShowEdit(true)}
                 className="w-full mt-2 bg-yellow-400/10 border border-yellow-400/30 text-yellow-400 py-2.5 rounded-xl text-xs font-semibold hover:bg-yellow-400/20 transition flex items-center justify-center gap-2"

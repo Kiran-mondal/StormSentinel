@@ -49,7 +49,7 @@ def get_real_storm_data(city=None, lat=None, lon=None):
             "longitude": lon,
             "current": "temperature_2m,relative_humidity_2m,precipitation,surface_pressure,weather_code,wind_speed_10m",
             "hourly": "precipitation_probability,cape",
-            "forecast_hours": 1,
+            "forecast_hours": 24,
             "timezone": "auto"
         }
         weather_res = requests.get(url, params=weather_params, timeout=5).json()
@@ -76,7 +76,20 @@ def get_real_storm_data(city=None, lat=None, lon=None):
             
         rain_chance = hourly.get("precipitation_probability", [0])[0] if "precipitation_probability" in hourly else 0
         cape_val = hourly.get("cape", [0])[0] if "cape" in hourly else 0
-            
+
+        # 24-hour trend: rain probability and CAPE for each of the next 24 hours
+        hourly_times = hourly.get("time", []) or []
+        hourly_rain = hourly.get("precipitation_probability", []) or []
+        hourly_cape = hourly.get("cape", []) or []
+        trend = [
+            {
+                "time": hourly_times[i],
+                "rain": hourly_rain[i] if i < len(hourly_rain) and hourly_rain[i] is not None else 0,
+                "cape": hourly_cape[i] if i < len(hourly_cape) and hourly_cape[i] is not None else 0,
+            }
+            for i in range(min(24, len(hourly_times)))
+        ]
+
         return {
             "location": location_name,
             "timezone": tz_name,
@@ -91,6 +104,7 @@ def get_real_storm_data(city=None, lat=None, lon=None):
             "status": storm_status,
             "risk": risk_level,
             "chart_val": chart_val,
+            "trend": trend,
             "lat": lat,
             "lon": lon
         }
