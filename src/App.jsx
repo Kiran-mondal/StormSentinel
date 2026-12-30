@@ -186,7 +186,7 @@ function SkyHDRI() {
 function SpaceDust() {
   const ref = useRef();
   const geometry = useMemo(() => {
-    const N = 1500;
+    const N = 1000;
     const pos = new Float32Array(N * 3);
     for (let i = 0; i < N; i++) {
       const r = 1.25 + Math.random() * 1.6;
@@ -300,7 +300,7 @@ function Ocean({ map }) {
 
   return (
     <mesh>
-      <sphereGeometry args={[1.004, 128, 128]} />
+      <sphereGeometry args={[1.004, 96, 96]} />
       <shaderMaterial uniforms={uniforms} vertexShader={vertexShader} fragmentShader={fragmentShader} transparent depthWrite={false} blending={THREE.AdditiveBlending} />
     </mesh>
   );
@@ -346,8 +346,10 @@ const Earth = ({ weatherData, targetCoords, onGlobeClick, strikes }) => {
     'https://unpkg.com/three-globe/example/img/earth-topology.png'
   ]);
 
-  useFrame(() => {
-    if (earthRef.current) earthRef.current.rotation.y += 0.0010;
+  // delta-time spin: the globe turns at the same speed on a slow phone as on a
+  // fast desktop, instead of slowing down with the frame rate
+  useFrame((state, dt) => {
+    if (earthRef.current) earthRef.current.rotation.y += dt * 0.06;
   });
 
   const get3DPosition = globePoint;
