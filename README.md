@@ -13,7 +13,7 @@ StormSentinel has evolved into a next-generation, cross-platform weather trackin
 - **Interactive 3D Globe:** Smooth 3D Earth rendering with custom GLSL atmospheric shaders using React Three Fiber.
 - **Smart AR Pop-ups:** Dynamic, occlusion-aware floating labels with iconic regional background images that adapt to the selected country/city.
 - **Real-Time Telemetry:** Live weather data fetching, including temperature, wind speed, and hazard risk assessments.
-- **Live Lightning Strikes:** a direct WebSocket to the Blitzortung.org community network shows the nearest strike with its distance and direction, the strike count in the last 15 minutes within 300 km, and recent strikes as dots on the globe (strikes by Blitzortung.org contributors, non-commercial use). A strike within 25 km raises a red banner, a browser notification (once allowed) and a phone vibration, at most once a minute.
+- **Live Lightning Strikes:** a direct WebSocket to the Blitzortung.org community network shows the nearest strike with its distance and direction, the strike count in the last 15 minutes within 300 km, and recent strikes as dots on the globe (strikes by Blitzortung.org contributors, non-commercial use). A strike inside the alert radius (a slider in the panel, 5–100 km, default 25 km, saved in the browser) raises a red banner, a browser notification (once allowed) and a phone vibration, at most once a minute.
 - **Auto GPS & Reverse Geocoding:** Automatically detects user location and resolves precise city/region names using BigDataCloud API.
 - **Unlimited Pinned Locations:** Save and manage favorite cities seamlessly using local storage functionality.
 - **Manual Override System:** A secure 'Correct Data' panel for manual data adjustments and system overrides.

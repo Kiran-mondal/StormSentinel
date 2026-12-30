@@ -5,7 +5,10 @@ import * as THREE from 'three';
 import { connectLightning, distanceKm, bearingDeg, compass } from './lightning';
 
 // A strike inside this radius triggers an alert (browser notification + red banner).
-const ALERT_RADIUS_KM = 25;
+const ALERT_RADIUS_MIN = 5;
+const ALERT_RADIUS_MAX = 100;
+const ALERT_RADIUS_STEP = 5;
+const ALERT_RADIUS_DEFAULT = 25;
 const ALERT_COOLDOWN_MS = 60000;
 
 // --- আইকনিক শহর ও দেশের ছবির ডেটাবেস ---
@@ -157,6 +160,16 @@ export default function App() {
   );
   const strikesRef = useRef([]);
   const lastAlertRef = useRef(0);
+  const [alertRadius, setAlertRadius] = useState(() => {
+    const stored = Number(localStorage.getItem('stormSentinel_alertRadius'));
+    return stored >= ALERT_RADIUS_MIN && stored <= ALERT_RADIUS_MAX ? stored : ALERT_RADIUS_DEFAULT;
+  });
+  const radiusRef = useRef(alertRadius);
+
+  useEffect(() => {
+    radiusRef.current = alertRadius;
+    localStorage.setItem('stormSentinel_alertRadius', String(alertRadius));
+  }, [alertRadius]);
 
   const getRealLocationName = async (lat, lon) => {
     try {
@@ -284,7 +297,7 @@ export default function App() {
         if (strikesRef.current.length > 300) strikesRef.current.shift();
 
         // Close strike: alert at most once a minute so a storm does not spam
-        if (d <= ALERT_RADIUS_KM) {
+        if (d <= radiusRef.current) {
           const now = Date.now();
           if (now - lastAlertRef.current >= ALERT_COOLDOWN_MS) {
             lastAlertRef.current = now;
@@ -488,8 +501,23 @@ export default function App() {
                 <p className="text-[10px] text-slate-400 mt-0.5">
                   {lightning.count} strike{lightning.count === 1 ? '' : 's'} in the last 15 min · strikes by Blitzortung.org contributors
                 </p>
+                <div className="mt-2">
+                  <div className="flex justify-between text-[9px] uppercase tracking-widest text-slate-400">
+                    <span>Alert radius</span>
+                    <span className="text-red-300 font-semibold">{alertRadius} km</span>
+                  </div>
+                  <input
+                    type="range"
+                    min={ALERT_RADIUS_MIN}
+                    max={ALERT_RADIUS_MAX}
+                    step={ALERT_RADIUS_STEP}
+                    value={alertRadius}
+                    onChange={(e) => setAlertRadius(Number(e.target.value))}
+                    className="w-full accent-red-400 mt-1"
+                  />
+                </div>
                 {notifyState === 'granted' && (
-                  <p className="text-[10px] text-red-300 mt-1.5">🔔 Alerting for strikes within {ALERT_RADIUS_KM} km</p>
+                  <p className="text-[10px] text-red-300 mt-1">🔔 Alerting for strikes within {alertRadius} km</p>
                 )}
                 {notifyState === 'default' && (
                   <button
@@ -498,7 +526,7 @@ export default function App() {
                     }}
                     className="w-full mt-1.5 bg-red-400/10 border border-red-400/30 text-red-300 py-1.5 rounded-lg text-[10px] font-semibold hover:bg-red-400/20 transition"
                   >
-                    🔔 Alert me within {ALERT_RADIUS_KM} km
+                    🔔 Alert me within {alertRadius} km
                   </button>
                 )}
                 {notifyState === 'denied' && (
