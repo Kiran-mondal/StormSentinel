@@ -234,6 +234,78 @@ function Bloom() {
   return null;
 }
 
+// Ocean water: a shell just above the globe, drawn only where the colour map
+// says there is water, with moving waves, a fresnel sky sheen and a sun glint.
+function Ocean({ map }) {
+  const uniforms = useMemo(() => ({
+    uMap: { value: map },
+    uTime: { value: 0 },
+    uSunDir: { value: new THREE.Vector3(5, 3, 4).normalize() },
+  }), [map]);
+
+  useFrame((state, dt) => {
+    uniforms.uTime.value += dt;
+  });
+
+  const vertexShader = `
+    varying vec2 vUv;
+    varying vec3 vNormal;
+    varying vec3 vView;
+    void main() {
+      vUv = uv;
+      vNormal = normalize(normalMatrix * normal);
+      vec4 mv = modelViewMatrix * vec4(position, 1.0);
+      vView = normalize(-mv.xyz);
+      gl_Position = projectionMatrix * mv;
+    }
+  `;
+
+  const fragmentShader = `
+    uniform sampler2D uMap;
+    uniform float uTime;
+    uniform vec3 uSunDir;
+    varying vec2 vUv;
+    varying vec3 vNormal;
+    varying vec3 vView;
+
+    void main() {
+      vec3 base = texture2D(uMap, vUv).rgb;
+      // water is blue and not bright: ice, snow and clouds are left out
+      float lum = max(base.r, max(base.g, base.b));
+      float ocean = smoothstep(0.06, 0.14, base.b - max(base.r, base.g) * 0.9)
+                  * (1.0 - smoothstep(0.45, 0.65, lum));
+      if (ocean < 0.01) discard;
+
+      // three crossing wave trains in uv space, added to the surface normal
+      float w1 = sin(vUv.x * 90.0 + uTime * 1.3);
+      float w2 = sin(vUv.y * 70.0 - uTime * 1.1);
+      float w3 = sin(vUv.x * 140.0 + vUv.y * 60.0 + uTime * 2.0);
+      vec3 n = normalize(vNormal + vec3(w1 * 0.12 + w3 * 0.08, w2 * 0.12, 0.0));
+
+      vec3 L = normalize(uSunDir);
+      vec3 V = normalize(vView);
+      vec3 H = normalize(L + V);
+      float diff = max(dot(n, L), 0.0);
+      float spec = pow(max(dot(n, H), 0.0), 60.0);
+      float fres = pow(1.0 - max(dot(n, V), 0.0), 3.0);
+
+      // added on top of the globe's own water colour: a sky sheen at the rim,
+      // a sun glint, and a faint wave shimmer
+      vec3 col = vec3(0.55, 0.75, 1.0) * fres * 0.45
+               + vec3(1.0, 0.95, 0.85) * spec * 1.1
+               + base * 0.10 * (0.5 + 0.5 * w3);
+      gl_FragColor = vec4(col, ocean);
+    }
+  `;
+
+  return (
+    <mesh>
+      <sphereGeometry args={[1.004, 128, 128]} />
+      <shaderMaterial uniforms={uniforms} vertexShader={vertexShader} fragmentShader={fragmentShader} transparent depthWrite={false} blending={THREE.AdditiveBlending} />
+    </mesh>
+  );
+}
+
 const Atmosphere = () => {
   const vertexShader = `
     varying vec3 vNormal;
@@ -331,6 +403,7 @@ const Earth = ({ weatherData, targetCoords, onGlobeClick, strikes }) => {
           displacementScale={0.014}
         />
       </mesh>
+      <Ocean map={colorMap} />
       <Atmosphere />
 
       <StrikeDots strikes={strikes} />
