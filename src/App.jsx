@@ -6,6 +6,8 @@ import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
+import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
+import { RGBELoader } from 'three/examples/jsm/loaders/RGBELoader.js';
 import { connectLightning, distanceKm, bearingDeg, compass } from './lightning';
 
 // A strike inside this radius triggers an alert (browser notification + red banner).
@@ -122,6 +124,94 @@ function StrikeDots({ strikes }) {
   );
 }
 
+// Colour grade: the last touch after the tone map - a little saturation, a
+// little contrast, and a soft vignette that pulls the eye to the globe.
+const GradeShader = {
+  uniforms: {
+    tDiffuse: { value: null },
+    uSaturation: { value: 1.12 },
+    uContrast: { value: 1.06 },
+    uVignette: { value: 0.35 },
+  },
+  vertexShader: `
+    varying vec2 vUv;
+    void main() {
+      vUv = uv;
+      gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+    }
+  `,
+  fragmentShader: `
+    uniform sampler2D tDiffuse;
+    uniform float uSaturation;
+    uniform float uContrast;
+    uniform float uVignette;
+    varying vec2 vUv;
+    void main() {
+      vec4 c = texture2D(tDiffuse, vUv);
+      vec3 col = c.rgb;
+      float l = dot(col, vec3(0.2126, 0.7152, 0.0722));
+      col = mix(vec3(l), col, uSaturation);
+      col = (col - 0.5) * uContrast + 0.5;
+      vec2 d = vUv - 0.5;
+      col *= 1.0 - uVignette * dot(d, d) * 1.6;
+      gl_FragColor = vec4(col, c.a);
+    }
+  `,
+};
+
+// HDRI sky: a real 360 photo of the night sky (stars and the Milky Way), used
+// as the backdrop and, prefiltered into a PMREM environment, as the light and
+// the reflection on the globe.
+function SkyHDRI() {
+  const { scene, gl } = useThree();
+  useEffect(() => {
+    let alive = true;
+    new RGBELoader().load('/sky-night.hdr', (tex) => {
+      if (!alive) { tex.dispose(); return; }
+      tex.mapping = THREE.EquirectangularReflectionMapping;
+      scene.background = tex;
+      scene.backgroundIntensity = 0.35;
+      const pmrem = new THREE.PMREMGenerator(gl);
+      scene.environment = pmrem.fromEquirectangular(tex).texture;
+      scene.environmentIntensity = 0.4;
+      pmrem.dispose();
+    });
+    return () => { alive = false; };
+  }, [scene, gl]);
+  return null;
+}
+
+// Space dust: a slow shell of particles around the globe, the same idea as the
+// game's particles - thousands of points, one draw call.
+function SpaceDust() {
+  const ref = useRef();
+  const geometry = useMemo(() => {
+    const N = 1500;
+    const pos = new Float32Array(N * 3);
+    for (let i = 0; i < N; i++) {
+      const r = 1.25 + Math.random() * 1.6;
+      const theta = Math.random() * Math.PI * 2;
+      const phi = Math.acos(2 * Math.random() - 1);
+      pos[i * 3] = r * Math.sin(phi) * Math.cos(theta);
+      pos[i * 3 + 1] = r * Math.cos(phi);
+      pos[i * 3 + 2] = r * Math.sin(phi) * Math.sin(theta);
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    return g;
+  }, []);
+
+  useFrame((state, dt) => {
+    if (ref.current) ref.current.rotation.y += dt * 0.01;
+  });
+
+  return (
+    <points ref={ref} geometry={geometry}>
+      <pointsMaterial size={0.012} color="#bfe6ff" transparent opacity={0.7} depthWrite={false} blending={THREE.AdditiveBlending} />
+    </points>
+  );
+}
+
 // Emissive bloom: one post-processing pass, so the strike dots and the
 // atmosphere glow instead of ending at a hard pixel edge.
 function Bloom() {
@@ -131,6 +221,7 @@ function Bloom() {
     c.addPass(new RenderPass(scene, camera));
     c.addPass(new UnrealBloomPass(new THREE.Vector2(size.width, size.height), 0.4, 0.45, 0.9));
     c.addPass(new OutputPass());
+    c.addPass(new ShaderPass(GradeShader));
     return c;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [gl, scene, camera]);
@@ -751,6 +842,8 @@ export default function App() {
         <directionalLight position={[5, 3, 4]} intensity={2.0} />
         <Stars radius={100} depth={50} count={500} factor={4} saturation={0} fade speed={1} />
         <Earth weatherData={weatherData} targetCoords={targetCoords} onGlobeClick={handleGlobeClick} strikes={lightning.recent} />
+        <SpaceDust />
+        <SkyHDRI />
         <Bloom />
         <OrbitControls enablePan={false} enableDamping dampingFactor={0.05} minDistance={1.5} maxDistance={4} />
       </Canvas>
