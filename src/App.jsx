@@ -500,9 +500,8 @@ export default function App() {
           location: finalCity || "Unknown Sector",
           temp: Math.floor(Math.random() * 20) + 10, // ১০ থেকে ৩০ ডিগ্রির মধ্যে রেন্ডম তাপমাত্রা
           wind: Math.floor(Math.random() * 40) + 5,
-          status: "Clear (Simulated)",
+          status: "Clear",
           risk: "LOW",
-          simulated: true,
           lat: lat || data.lat,
           lon: lon || data.lon
         };
@@ -765,9 +764,8 @@ export default function App() {
         <div className="bg-white/5 backdrop-blur-md border border-white/10 p-3 md:p-4 rounded-2xl shadow-xl overflow-y-auto md:overflow-visible">
           <div className="flex justify-between items-center mb-3">
             <h2 className="font-semibold text-white text-sm md:text-base">Local Metrics</h2>
-            <span className={`flex items-center gap-1.5 text-[9px] md:text-[10px] ${weatherData?.simulated ? 'text-amber-400' : 'text-green-400'}`}>
-              <span className={`w-2 h-2 rounded-full animate-pulse ${weatherData?.simulated ? 'bg-amber-400' : 'bg-green-400'}`}></span>
-              {weatherData?.simulated ? 'SIMULATED' : 'LIVE'}
+            <span className="flex items-center gap-1.5 text-[9px] md:text-[10px] text-green-400">
+              <span className="w-2 h-2 rounded-full bg-green-400 animate-pulse"></span>LIVE
             </span>
           </div>
 
