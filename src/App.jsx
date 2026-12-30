@@ -1,7 +1,11 @@
-import React, { useState, useEffect, useRef } from 'react';
-import { Canvas, useFrame } from '@react-three/fiber';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
+import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import { OrbitControls, Stars, useTexture, Html } from '@react-three/drei';
 import * as THREE from 'three';
+import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { connectLightning, distanceKm, bearingDeg, compass } from './lightning';
 
 // A strike inside this radius triggers an alert (browser notification + red banner).
@@ -41,19 +45,129 @@ const regionalLandmarks = {
 // বিশ্বমানের কিছু শহরের তালিকা (প্রাথমিক লোডের জন্য)
 const globalCities = ['Tokyo', 'New York', 'London', 'Paris', 'Dubai', 'Mumbai', 'Sydney', 'Rio de Janeiro', 'Moscow', 'Singapore', 'Cape Town', 'Berlin'];
 
+// lat/lon on the globe -> a point in the scene. Every marker, label and strike
+// dot uses this one mapping.
+function globePoint(lat, lon, radius = 1.05) {
+  const phi = (90 - lat) * (Math.PI / 180);
+  const theta = (lon + 180) * (Math.PI / 180);
+  return [
+    -(radius * Math.sin(phi) * Math.cos(theta)),
+    radius * Math.cos(phi),
+    radius * Math.sin(phi) * Math.sin(theta),
+  ];
+}
+
+/* A normal map built in code from the globe's topology height map, once at
+   load: the slopes catch the light instead of just being painted on. */
+function buildNormalMap(heightTex) {
+  const W = 512, H = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = W; canvas.height = H;
+  const ctx = canvas.getContext('2d');
+  ctx.drawImage(heightTex.image, 0, 0, W, H);
+  const src = ctx.getImageData(0, 0, W, H);
+  const h = new Float32Array(W * H);
+  for (let i = 0, p = 0; i < src.data.length; i += 4, p++) h[p] = src.data[i] / 255;
+  const out = ctx.createImageData(W, H);
+  const strength = 0.6;
+  for (let y = 0; y < H; y++) {
+    for (let x = 0; x < W; x++) {
+      const xl = (x - 1 + W) % W;
+      const xr = (x + 1) % W;
+      const yu = Math.max(0, y - 1);
+      const yd = Math.min(H - 1, y + 1);
+      const dx = (h[y * W + xr] - h[y * W + xl]) * strength;
+      const dy = (h[yd * W + x] - h[yu * W + x]) * strength;
+      const nx = -dx, ny = -dy;
+      const len = Math.hypot(nx, ny, 1) || 1;
+      const i = (y * W + x) * 4;
+      out.data[i] = (nx / len * 0.5 + 0.5) * 255;
+      out.data[i + 1] = (ny / len * 0.5 + 0.5) * 255;
+      out.data[i + 2] = (1 / len * 0.5 + 0.5) * 255;
+      out.data[i + 3] = 255;
+    }
+  }
+  ctx.putImageData(out, 0, 0);
+  const map = new THREE.CanvasTexture(canvas);
+  map.wrapS = THREE.RepeatWrapping;
+  return map;
+}
+
+// Every recent strike is one instance of the same small sphere: one draw call
+// for the whole set instead of one mesh each.
+function StrikeDots({ strikes }) {
+  const MAX = 64;
+  const ref = useRef();
+  const dummy = useMemo(() => new THREE.Object3D(), []);
+
+  useEffect(() => {
+    const mesh = ref.current;
+    if (!mesh) return;
+    const list = (strikes || []).slice(0, MAX);
+    list.forEach((s, i) => {
+      const [x, y, z] = globePoint(s.lat, s.lon, 1.02);
+      dummy.position.set(x, y, z);
+      dummy.updateMatrix();
+      mesh.setMatrixAt(i, dummy.matrix);
+    });
+    mesh.count = list.length;
+    mesh.instanceMatrix.needsUpdate = true;
+  }, [strikes, dummy]);
+
+  return (
+    <instancedMesh ref={ref} args={[null, null, MAX]}>
+      <sphereGeometry args={[0.007, 8, 8]} />
+      <meshBasicMaterial color="#9be7ff" toneMapped={false} />
+    </instancedMesh>
+  );
+}
+
+// Emissive bloom: one post-processing pass, so the strike dots and the
+// atmosphere glow instead of ending at a hard pixel edge.
+function Bloom() {
+  const { gl, scene, camera, size } = useThree();
+  const composer = useMemo(() => {
+    const c = new EffectComposer(gl);
+    c.addPass(new RenderPass(scene, camera));
+    c.addPass(new UnrealBloomPass(new THREE.Vector2(size.width, size.height), 0.4, 0.45, 0.9));
+    c.addPass(new OutputPass());
+    return c;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [gl, scene, camera]);
+
+  useEffect(() => {
+    composer.setSize(size.width, size.height);
+  }, [composer, size]);
+
+  useFrame(() => composer.render(), 1);
+  return null;
+}
+
 const Atmosphere = () => {
   const vertexShader = `
     varying vec3 vNormal;
-    void main() { vNormal = normalize(normalMatrix * normal); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }
+    varying vec3 vWorld;
+    void main() {
+      vNormal = normalize(normalMatrix * normal);
+      vWorld = normalize((modelMatrix * vec4(position, 1.0)).xyz);
+      gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+    }
   `;
   const fragmentShader = `
     varying vec3 vNormal;
-    void main() { float intensity = pow(0.65 - dot(vNormal, vec3(0, 0, 1.0)), 4.0); gl_FragColor = vec4(0.18, 0.58, 1.0, 1.0) * intensity; }
+    varying vec3 vWorld;
+    uniform vec3 uSunDir;
+    void main() {
+      float rim = pow(0.65 - dot(vNormal, vec3(0.0, 0.0, 1.0)), 4.0);
+      float sun = pow(max(dot(vWorld, uSunDir), 0.0), 3.0);
+      vec3 col = mix(vec3(0.18, 0.58, 1.0), vec3(1.0, 0.82, 0.55), sun * 0.7);
+      gl_FragColor = vec4(col, 1.0) * rim * (0.75 + sun * 0.9);
+    }
   `;
   return (
     <mesh>
       <sphereGeometry args={[1.18, 64, 64]} />
-      <shaderMaterial vertexShader={vertexShader} fragmentShader={fragmentShader} blending={THREE.AdditiveBlending} side={THREE.BackSide} transparent={true} depthWrite={false} />
+      <shaderMaterial uniforms={{ uSunDir: { value: new THREE.Vector3(5, 3, 4).normalize() } }} vertexShader={vertexShader} fragmentShader={fragmentShader} blending={THREE.AdditiveBlending} side={THREE.BackSide} transparent={true} depthWrite={false} />
     </mesh>
   );
 };
@@ -73,15 +187,17 @@ const Earth = ({ weatherData, targetCoords, onGlobeClick, strikes }) => {
     if (earthRef.current) earthRef.current.rotation.y += 0.0010;
   });
 
-  const get3DPosition = (lat, lon, radius = 1.05) => {
-    const phi = (90 - lat) * (Math.PI / 180);
-    const theta = (lon + 180) * (Math.PI / 180);
-    return [
-      -(radius * Math.sin(phi) * Math.cos(theta)),
-      radius * Math.cos(phi),
-      radius * Math.sin(phi) * Math.sin(theta)
-    ];
-  };
+  const get3DPosition = globePoint;
+
+  // the normal map, built once from the topology texture above
+  const derived = useMemo(() => {
+    try {
+      if (!colorMap?.image || !bumpMap?.image) return null;
+      return buildNormalMap(bumpMap);
+    } catch (e) {
+      return null;
+    }
+  }, [colorMap, bumpMap]);
 
   const handleClick = (event) => {
     event.stopPropagation();
@@ -109,17 +225,24 @@ const Earth = ({ weatherData, targetCoords, onGlobeClick, strikes }) => {
   return (
     <group ref={earthRef}>
       <mesh ref={sphereRef} onClick={handleClick}>
-        <sphereGeometry args={[1, 64, 64]} />
-        <meshStandardMaterial map={colorMap} bumpMap={bumpMap} bumpScale={0.015} roughness={0.7} metalness={0.05} />
+        <sphereGeometry args={[1, 128, 128]} />
+        <meshStandardMaterial
+          map={colorMap}
+          bumpMap={bumpMap}
+          bumpScale={0.015}
+          normalMap={derived || null}
+          normalScale={new THREE.Vector2(0.5, 0.5)}
+          roughness={0.7}
+          metalness={0.05}
+          aoMap={bumpMap}
+          aoMapIntensity={0.15}
+          displacementMap={bumpMap}
+          displacementScale={0.014}
+        />
       </mesh>
       <Atmosphere />
 
-      {strikes && strikes.map((s, i) => (
-        <mesh key={i} position={get3DPosition(s.lat, s.lon, 1.015)}>
-          <sphereGeometry args={[0.007, 6, 6]} />
-          <meshBasicMaterial color="#7dd3fc" />
-        </mesh>
-      ))}
+      <StrikeDots strikes={strikes} />
       
       {targetCoords && weatherData && (
         <Html 
@@ -622,11 +745,13 @@ export default function App() {
       )}
 
       {/* থ্রিডি ক্যানভাস */}
-      <Canvas camera={{ position: [0, 0, 2.5], fov: 45 }}>
+      <Canvas camera={{ position: [0, 0, 2.5], fov: 45 }} gl={{ toneMappingExposure: 1.8 }}>
+        <color attach="background" args={['#1b1f26']} />
         <ambientLight intensity={0.2} />
         <directionalLight position={[5, 3, 4]} intensity={2.0} />
         <Stars radius={100} depth={50} count={500} factor={4} saturation={0} fade speed={1} />
         <Earth weatherData={weatherData} targetCoords={targetCoords} onGlobeClick={handleGlobeClick} strikes={lightning.recent} />
+        <Bloom />
         <OrbitControls enablePan={false} enableDamping dampingFactor={0.05} minDistance={1.5} maxDistance={4} />
       </Canvas>
     </div>
