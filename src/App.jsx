@@ -566,13 +566,29 @@ export default function App() {
     const randomCity = globalCities[Math.floor(Math.random() * globalCities.length)];
 
     if ("geolocation" in navigator) {
+      // The location prompt can be left unanswered: without this the page sat
+      // on "Awaiting telemetry..." forever. If no answer comes in 8 s, load a
+      // city instead.
+      let answered = false;
+      const fallback = setTimeout(() => {
+        if (answered) return;
+        answered = true;
+        fetchWeather(randomCity);
+      }, 8000);
       navigator.geolocation.getCurrentPosition(
         (position) => {
+          if (answered) return;
+          answered = true;
+          clearTimeout(fallback);
           fetchWeather('', position.coords.latitude, position.coords.longitude);
         },
-        (error) => {
+        () => {
+          if (answered) return;
+          answered = true;
+          clearTimeout(fallback);
           fetchWeather(randomCity);
-        }
+        },
+        { timeout: 8000, maximumAge: 600000 }
       );
     } else {
       fetchWeather(randomCity);
