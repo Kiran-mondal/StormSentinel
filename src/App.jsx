@@ -4,6 +4,10 @@ import { OrbitControls, Stars, useTexture, Html } from '@react-three/drei';
 import * as THREE from 'three';
 import { connectLightning, distanceKm, bearingDeg, compass } from './lightning';
 
+// A strike inside this radius triggers an alert (browser notification + red banner).
+const ALERT_RADIUS_KM = 25;
+const ALERT_COOLDOWN_MS = 60000;
+
 // --- আইকনিক শহর ও দেশের ছবির ডেটাবেস ---
 const regionalLandmarks = {
   "london": "https://images.unsplash.com/photo-1513635269975-59663e0ac1ad?auto=format&fit=crop&w=300&q=80",
@@ -147,7 +151,12 @@ export default function App() {
   const [savedLocations, setSavedLocations] = useState([]);
   const [showBookmarks, setShowBookmarks] = useState(false);
   const [lightning, setLightning] = useState({ status: 'connecting', count: 0, nearest: null, recent: [] });
+  const [alert, setAlert] = useState(null);
+  const [notifyState, setNotifyState] = useState(
+    typeof Notification === 'undefined' ? 'unsupported' : Notification.permission
+  );
   const strikesRef = useRef([]);
+  const lastAlertRef = useRef(0);
 
   const getRealLocationName = async (lat, lon) => {
     try {
@@ -270,8 +279,23 @@ export default function App() {
       onStrike: (s) => {
         const d = distanceKm(locLat, locLon, s.lat, s.lon);
         if (d > 300) return; // only strikes within 300 km
-        strikesRef.current.push({ ...s, dist: d, bearing: bearingDeg(locLat, locLon, s.lat, s.lon) });
+        const b = bearingDeg(locLat, locLon, s.lat, s.lon);
+        strikesRef.current.push({ ...s, dist: d, bearing: b });
         if (strikesRef.current.length > 300) strikesRef.current.shift();
+
+        // Close strike: alert at most once a minute so a storm does not spam
+        if (d <= ALERT_RADIUS_KM) {
+          const now = Date.now();
+          if (now - lastAlertRef.current >= ALERT_COOLDOWN_MS) {
+            lastAlertRef.current = now;
+            const text = `Lightning strike ${Math.round(d)} km ${compass(b)} of you`;
+            setAlert({ id: now, text });
+            if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
+              try { new Notification('StormSentinel ⚡', { body: text, tag: 'lightning-strike' }); } catch (e) { /* ignore */ }
+            }
+            if (navigator.vibrate) navigator.vibrate([120, 60, 120]);
+          }
+        }
       },
       onStatus: (status) => setLightning((prev) => ({ ...prev, status })),
     });
@@ -287,6 +311,12 @@ export default function App() {
 
     return () => { stop(); clearInterval(tick); };
   }, [locLat, locLon]);
+
+  useEffect(() => {
+    if (!alert) return;
+    const t = setTimeout(() => setAlert(null), 10000);
+    return () => clearTimeout(t);
+  }, [alert]);
 
   const isCurrentlySaved = savedLocations.some(s => s.name === weatherData?.location);
 
@@ -321,6 +351,14 @@ export default function App() {
           </button>
         </div>
       </div>
+
+      {/* Lightning alert banner */}
+      {alert && (
+        <div className="absolute top-20 left-1/2 -translate-x-1/2 z-30 bg-red-500/20 border border-red-400/60 backdrop-blur-md px-4 py-2.5 rounded-2xl shadow-[0_0_25px_rgba(248,113,113,0.35)] pointer-events-none text-center">
+          <p className="text-red-200 text-sm font-semibold">⚡ {alert.text}</p>
+          <p className="text-[10px] text-red-300/80">{new Date(alert.id).toLocaleTimeString()}</p>
+        </div>
+      )}
 
       {/* Bookmarks/Saved Locations Sidebar */}
       {showBookmarks && (
@@ -450,6 +488,22 @@ export default function App() {
                 <p className="text-[10px] text-slate-400 mt-0.5">
                   {lightning.count} strike{lightning.count === 1 ? '' : 's'} in the last 15 min · strikes by Blitzortung.org contributors
                 </p>
+                {notifyState === 'granted' && (
+                  <p className="text-[10px] text-red-300 mt-1.5">🔔 Alerting for strikes within {ALERT_RADIUS_KM} km</p>
+                )}
+                {notifyState === 'default' && (
+                  <button
+                    onClick={async () => {
+                      try { setNotifyState(await Notification.requestPermission()); } catch (e) { /* ignore */ }
+                    }}
+                    className="w-full mt-1.5 bg-red-400/10 border border-red-400/30 text-red-300 py-1.5 rounded-lg text-[10px] font-semibold hover:bg-red-400/20 transition"
+                  >
+                    🔔 Alert me within {ALERT_RADIUS_KM} km
+                  </button>
+                )}
+                {notifyState === 'denied' && (
+                  <p className="text-[10px] text-slate-500 mt-1.5">Notifications blocked in the browser — the red banner still shows.</p>
+                )}
               </div>
 
               <button 
