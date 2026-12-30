@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { Canvas, useFrame } from '@react-three/fiber';
 import { OrbitControls, Stars, useTexture, Html } from '@react-three/drei';
 import * as THREE from 'three';
+import { connectLightning, distanceKm, bearingDeg, compass } from './lightning';
 
 // --- আইকনিক শহর ও দেশের ছবির ডেটাবেস ---
 const regionalLandmarks = {
@@ -43,7 +44,7 @@ const Atmosphere = () => {
 };
 
 // --- থ্রিডি পৃথিবী ও AR পপ-আপ ---
-const Earth = ({ weatherData, targetCoords, onGlobeClick }) => {
+const Earth = ({ weatherData, targetCoords, onGlobeClick, strikes }) => {
   const earthRef = useRef();
   const sphereRef = useRef(); 
   const [hidden, setHidden] = useState(false); 
@@ -97,6 +98,13 @@ const Earth = ({ weatherData, targetCoords, onGlobeClick }) => {
         <meshStandardMaterial map={colorMap} bumpMap={bumpMap} bumpScale={0.015} roughness={0.7} metalness={0.05} />
       </mesh>
       <Atmosphere />
+
+      {strikes && strikes.map((s, i) => (
+        <mesh key={i} position={get3DPosition(s.lat, s.lon, 1.015)}>
+          <sphereGeometry args={[0.007, 6, 6]} />
+          <meshBasicMaterial color="#7dd3fc" />
+        </mesh>
+      ))}
       
       {targetCoords && weatherData && (
         <Html 
@@ -138,6 +146,8 @@ export default function App() {
   
   const [savedLocations, setSavedLocations] = useState([]);
   const [showBookmarks, setShowBookmarks] = useState(false);
+  const [lightning, setLightning] = useState({ status: 'connecting', count: 0, nearest: null, recent: [] });
+  const strikesRef = useRef([]);
 
   const getRealLocationName = async (lat, lon) => {
     try {
@@ -247,6 +257,36 @@ export default function App() {
       fetchWeather(randomCity);
     }
   }, []);
+
+  // Live lightning: follow Blitzortung's strike stream around the current location
+  const locLat = targetCoords?.lat;
+  const locLon = targetCoords?.lon;
+
+  useEffect(() => {
+    if (locLat == null || locLon == null) return;
+    strikesRef.current = [];
+
+    const stop = connectLightning({
+      onStrike: (s) => {
+        const d = distanceKm(locLat, locLon, s.lat, s.lon);
+        if (d > 300) return; // only strikes within 300 km
+        strikesRef.current.push({ ...s, dist: d, bearing: bearingDeg(locLat, locLon, s.lat, s.lon) });
+        if (strikesRef.current.length > 300) strikesRef.current.shift();
+      },
+      onStatus: (status) => setLightning((prev) => ({ ...prev, status })),
+    });
+
+    const tick = setInterval(() => {
+      const cutoff = Date.now() - 15 * 60 * 1000;
+      const fresh = strikesRef.current.filter((s) => s.time >= cutoff);
+      strikesRef.current = fresh;
+      let nearest = null;
+      for (const s of fresh) if (!nearest || s.dist < nearest.dist) nearest = s;
+      setLightning((prev) => ({ ...prev, count: fresh.length, nearest, recent: fresh.slice(-24) }));
+    }, 2000);
+
+    return () => { stop(); clearInterval(tick); };
+  }, [locLat, locLon]);
 
   const isCurrentlySaved = savedLocations.some(s => s.name === weatherData?.location);
 
@@ -388,6 +428,30 @@ export default function App() {
                 </div>
               )}
 
+              <div className="bg-white/5 border border-white/5 p-2.5 rounded-xl">
+                <div className="flex justify-between items-center">
+                  <p className="text-[9px] uppercase tracking-widest text-slate-400">Live lightning · 300 km</p>
+                  <span className={`text-[9px] font-semibold ${lightning.status === 'live' ? 'text-green-400' : 'text-slate-500'}`}>
+                    {lightning.status === 'live' ? 'LIVE' : lightning.status}
+                  </span>
+                </div>
+                {lightning.nearest ? (
+                  <p className="text-white text-sm mt-1">
+                    {Math.round(lightning.nearest.dist)} km {compass(lightning.nearest.bearing)}
+                    <span className="text-slate-400 text-[10px]">
+                      {' '}· {Math.max(0, Math.round((Date.now() - lightning.nearest.time) / 60000))} min ago
+                    </span>
+                  </p>
+                ) : (
+                  <p className="text-[10px] text-slate-400 mt-1">
+                    {lightning.status === 'live' ? 'No strikes in the last 15 min' : 'Connecting to Blitzortung…'}
+                  </p>
+                )}
+                <p className="text-[10px] text-slate-400 mt-0.5">
+                  {lightning.count} strike{lightning.count === 1 ? '' : 's'} in the last 15 min · strikes by Blitzortung.org contributors
+                </p>
+              </div>
+
               <button 
                 onClick={() => setShowEdit(true)}
                 className="w-full mt-2 bg-yellow-400/10 border border-yellow-400/30 text-yellow-400 py-2.5 rounded-xl text-xs font-semibold hover:bg-yellow-400/20 transition flex items-center justify-center gap-2"
@@ -437,7 +501,7 @@ export default function App() {
         <ambientLight intensity={0.2} />
         <directionalLight position={[5, 3, 4]} intensity={2.0} />
         <Stars radius={100} depth={50} count={500} factor={4} saturation={0} fade speed={1} />
-        <Earth weatherData={weatherData} targetCoords={targetCoords} onGlobeClick={handleGlobeClick} />
+        <Earth weatherData={weatherData} targetCoords={targetCoords} onGlobeClick={handleGlobeClick} strikes={lightning.recent} />
         <OrbitControls enablePan={false} enableDamping dampingFactor={0.05} minDistance={1.5} maxDistance={4} />
       </Canvas>
     </div>
