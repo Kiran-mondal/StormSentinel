@@ -30,11 +30,18 @@ def get_real_storm_data(city=None, lat=None, lon=None):
             location_name = "Precise GPS Location"
         else:
             # SECURITY FIX: Switched to HTTPS endpoint (ipinfo.io) instead of unencrypted HTTP
-            loc_res = requests.get("https://ipinfo.io/json", timeout=5).json()
+            # If the IP lookup fails, fall back to the default coordinates instead of
+            # failing the whole request (weather data is still useful without a city name).
+            try:
+                loc_res = requests.get("https://ipinfo.io/json", timeout=5).json()
+                if not isinstance(loc_res, dict):
+                    loc_res = {}
+            except Exception:
+                loc_res = {}
             loc_coords = loc_res.get("loc", "20.59,78.96").split(",")
             lat = float(loc_coords[0]) if len(loc_coords) == 2 else 20.59
             lon = float(loc_coords[1]) if len(loc_coords) == 2 else 78.96
-            location_name = sanitize_city(loc_res.get("city", "Unknown"))
+            location_name = sanitize_city(loc_res.get("city", "")) or "Approximate Location"
 
         url = "https://api.open-meteo.com/v1/forecast"
         weather_params = {

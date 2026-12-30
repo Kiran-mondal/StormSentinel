@@ -1,0 +1,19 @@
+{
+  "name": "StormSentinel",
+  "short_name": "StormSentinel",
+  "description": "3D weather intelligence and lightning threat watchtower.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#0f131d",
+  "theme_color": "#0f131d",
+  "icons": [
+    {
+      "src": "/logo.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}
