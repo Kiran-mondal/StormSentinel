@@ -592,7 +592,8 @@ const Earth = ({ weatherData, targetCoords, onGlobeClick, strikes, placePhoto, l
     if (turn) {
       turn.t = Math.min(1, turn.t + dt / 1.2);
       const k = turn.t * turn.t * (3 - 2 * turn.t);
-      g.rotation.y = turn.from + (turn.to - turn.from) * k;
+      g.rotation.y = turn.fromY + (turn.toY - turn.fromY) * k;
+      g.rotation.x = turn.fromX + (turn.toX - turn.fromX) * k;
       if (turn.t >= 1) turnRef.current = null;
     } else {
       g.rotation.y += dt * SPIN_RATE;
@@ -612,11 +613,16 @@ const Earth = ({ weatherData, targetCoords, onGlobeClick, strikes, placePhoto, l
       // the point on the globe the camera is looking at, in the globe's own
       // (rotating) frame
       const a = g.rotation.y;
+      const b = g.rotation.x;
       const wx = camera.position.x;
+      const wy = camera.position.y;
       const wz = camera.position.z;
-      const lx = wx * Math.cos(a) - wz * Math.sin(a);
-      const lz = wx * Math.sin(a) + wz * Math.cos(a);
-      const v = new THREE.Vector3(lx, camera.position.y, lz).normalize();
+      // world -> local: undo the X tilt, then the Y turn (rotation order XYZ)
+      const y1 = wy * Math.cos(b) + wz * Math.sin(b);
+      const z1 = -wy * Math.sin(b) + wz * Math.cos(b);
+      const lx = wx * Math.cos(a) - z1 * Math.sin(a);
+      const lz = wx * Math.sin(a) + z1 * Math.cos(a);
+      const v = new THREE.Vector3(lx, y1, lz).normalize();
       const lat = 90 - (Math.acos(v.y) * 180) / Math.PI;
       let lon = (Math.atan2(v.z, -v.x) * 180) / Math.PI - 180;
       while (lon < -180) lon += 360;
@@ -706,7 +712,15 @@ const Earth = ({ weatherData, targetCoords, onGlobeClick, strikes, placePhoto, l
     const to = Math.atan2(-P.x, P.z);
     let delta = to - g.rotation.y;
     delta = Math.atan2(Math.sin(delta), Math.cos(delta));
-    turnRef.current = { from: g.rotation.y, to: g.rotation.y + delta, t: 0 };
+    // a little tilt toward the city's latitude: 60% of the way to centring it
+    const tilt = ((targetCoords.lat * Math.PI) / 180) * 0.6;
+    turnRef.current = {
+      fromY: g.rotation.y,
+      toY: g.rotation.y + delta,
+      fromX: g.rotation.x,
+      toX: tilt,
+      t: 0,
+    };
   }, [faceTick]);
 
   const sunVec = useMemo(() => new THREE.Vector3(...globePoint(sun.lat, sun.lon, 1)), [sun]);
