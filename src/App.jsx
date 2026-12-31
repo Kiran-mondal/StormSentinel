@@ -510,10 +510,11 @@ const Earth = ({ weatherData, targetCoords, onGlobeClick, strikes, placePhoto, l
   const [copied, setCopied] = useState(false);
   const { camera, controls } = useThree();
 
-  // Tap the pin label to copy the place's coordinate pair.
+  // Tap the pin label to copy the place name with its coordinate pair.
   const copyCoords = () => {
     if (!targetCoords) return;
-    const text = `${targetCoords.lat.toFixed(4)}, ${targetCoords.lon.toFixed(4)}`;
+    const name = weatherData?.location ? `${weatherData.location}, ` : '';
+    const text = `${name}${targetCoords.lat.toFixed(4)}, ${targetCoords.lon.toFixed(4)}`;
     const done = () => {
       setCopied(true);
       setTimeout(() => setCopied(false), 1500);
