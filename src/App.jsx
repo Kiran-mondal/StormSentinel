@@ -454,6 +454,37 @@ const Atmosphere = () => {
   );
 };
 
+// Where the sun is straight overhead right now: the subsolar point. Its
+// latitude is the solar declination (the seasons), its longitude follows the
+// UTC hour (15 degrees an hour, noon at the prime meridian).
+function subsolarPoint(date = new Date()) {
+  const start = Date.UTC(date.getUTCFullYear(), 0, 0);
+  const dayOfYear = (date.getTime() - start) / 86400000;
+  const lat = 23.44 * Math.sin((2 * Math.PI * (dayOfYear - 81)) / 365);
+  const utcHours = date.getUTCHours() + date.getUTCMinutes() / 60;
+  const lon = -15 * (utcHours - 12);
+  return { lat, lon };
+}
+
+// A warm sun disc, drawn once.
+let sunTex = null;
+function sunTexture() {
+  if (sunTex) return sunTex;
+  const c = document.createElement('canvas');
+  c.width = c.height = 128;
+  const ctx = c.getContext('2d');
+  const g = ctx.createRadialGradient(64, 64, 0, 64, 64, 64);
+  g.addColorStop(0, 'rgba(255,255,255,1)');
+  g.addColorStop(0.18, 'rgba(255,236,170,0.95)');
+  g.addColorStop(0.45, 'rgba(255,190,90,0.35)');
+  g.addColorStop(1, 'rgba(255,150,60,0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 128, 128);
+  sunTex = new THREE.CanvasTexture(c);
+  sunTex.colorSpace = THREE.SRGBColorSpace;
+  return sunTex;
+}
+
 // --- থ্রিডি পৃথিবী ও AR পপ-আপ ---
 const Earth = ({ weatherData, targetCoords, onGlobeClick, strikes, placePhoto, localTime }) => {
   const earthRef = useRef();
@@ -524,6 +555,14 @@ const Earth = ({ weatherData, targetCoords, onGlobeClick, strikes, placePhoto, l
     }
   });
 
+  // The sun's point on the globe, refreshed every 30 s
+  const [sun, setSun] = useState(() => subsolarPoint());
+  useEffect(() => {
+    const id = setInterval(() => setSun(subsolarPoint()), 30000);
+    return () => clearInterval(id);
+  }, []);
+  const sunVec = useMemo(() => new THREE.Vector3(...globePoint(sun.lat, sun.lon, 1)), [sun]);
+
   const get3DPosition = globePoint;
 
   // the normal map, built once from the topology texture above
@@ -578,6 +617,39 @@ const Earth = ({ weatherData, targetCoords, onGlobeClick, strikes, placePhoto, l
         />
       </mesh>
       <Ocean map={colorMap} />
+
+      {/* night side: a dark shell that covers the half facing away from the sun */}
+      <mesh>
+        <sphereGeometry args={[1.006, 96, 96]} />
+        <shaderMaterial
+          transparent
+          depthWrite={false}
+          uniforms={{ uSun: { value: sunVec } }}
+          vertexShader={`
+            varying vec3 vN;
+            void main() {
+              vN = normalize(normal);
+              gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+            }
+          `}
+          fragmentShader={`
+            uniform vec3 uSun;
+            varying vec3 vN;
+            void main() {
+              float d = dot(normalize(vN), normalize(uSun));
+              float night = smoothstep(0.08, -0.12, d);
+              if (night <= 0.001) discard;
+              gl_FragColor = vec4(0.01, 0.02, 0.06, night * 0.6);
+            }
+          `}
+        />
+      </mesh>
+
+      {/* the sun itself, a glowing disc at the subsolar point */}
+      <sprite position={sunVec.clone().multiplyScalar(1.07)} scale={[0.16, 0.16, 1]}>
+        <spriteMaterial map={sunTexture()} transparent depthWrite={false} blending={THREE.AdditiveBlending} toneMapped={false} />
+      </sprite>
+
       <Atmosphere />
 
       <StrikeDots strikes={strikes} />
