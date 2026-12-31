@@ -523,6 +523,62 @@ function tileLatEdge(z, y) {
   return (Math.atan(Math.sinh(Math.PI * (1 - (2 * y) / n))) * 180) / Math.PI;
 }
 
+// Average colour of a rectangle of an image (fractions 0..1), or null.
+function avgColorRect(img, u0, v0, u1, v1) {
+  try {
+    const c = document.createElement('canvas');
+    c.width = c.height = 16;
+    const x = c.getContext('2d');
+    const sx = Math.max(0, Math.min(1, u0)) * img.width;
+    const sy = Math.max(0, Math.min(1, v0)) * img.height;
+    const sw = Math.max(1, (Math.min(1, u1) - Math.max(0, u0)) * img.width);
+    const sh = Math.max(1, (Math.min(1, v1) - Math.max(0, v0)) * img.height);
+    x.drawImage(img, sx, sy, sw, sh, 0, 0, 16, 16);
+    const d = x.getImageData(0, 0, 16, 16).data;
+    let r = 0, g = 0, b = 0;
+    for (let i = 0; i < d.length; i += 4) { r += d[i]; g += d[i + 1]; b += d[i + 2]; }
+    const n = d.length / 4;
+    return [r / n, g / n, b / n];
+  } catch (e) {
+    return null;
+  }
+}
+
+// A normal map from a square canvas, using its brightness as height — gives
+// the satellite patch the same rough, rocky surface as the rest of the globe.
+function normalFromCanvas(source, strength = 1.6) {
+  const S = 512;
+  const c = document.createElement('canvas');
+  c.width = c.height = S;
+  const x = c.getContext('2d');
+  x.drawImage(source, 0, 0, S, S);
+  const src = x.getImageData(0, 0, S, S);
+  const h = new Float32Array(S * S);
+  for (let i = 0, p = 0; i < src.data.length; i += 4, p++) {
+    h[p] = (0.299 * src.data[i] + 0.587 * src.data[i + 1] + 0.114 * src.data[i + 2]) / 255;
+  }
+  const out = x.createImageData(S, S);
+  for (let y = 0; y < S; y++) {
+    for (let xx = 0; xx < S; xx++) {
+      const xl = Math.max(0, xx - 1), xr = Math.min(S - 1, xx + 1);
+      const yu = Math.max(0, y - 1), yd = Math.min(S - 1, y + 1);
+      const dx = (h[y * S + xr] - h[y * S + xl]) * strength;
+      const dy = (h[yd * S + xx] - h[yu * S + xx]) * strength;
+      const nx = -dx, ny = -dy;
+      const len = Math.hypot(nx, ny, 1) || 1;
+      const i = (y * S + xx) * 4;
+      out.data[i] = (nx / len * 0.5 + 0.5) * 255;
+      out.data[i + 1] = (ny / len * 0.5 + 0.5) * 255;
+      out.data[i + 2] = (1 / len * 0.5 + 0.5) * 255;
+      out.data[i + 3] = 255;
+    }
+  }
+  x.putImageData(out, 0, 0);
+  const map = new THREE.CanvasTexture(c);
+  map.colorSpace = THREE.NoColorSpace;
+  return map;
+}
+
 // --- থ্রিডি পৃথিবী ও AR পপ-আপ ---
 const Earth = ({ weatherData, targetCoords, onGlobeClick, strikes, placePhoto, localTime, sun, faceTick }) => {
   const earthRef = useRef();
@@ -676,10 +732,54 @@ const Earth = ({ weatherData, targetCoords, onGlobeClick, strikes, placePhoto, l
     }
     Promise.all(jobs).then(() => {
       satLoading.current = false;
+      const W = canvas.width;
+
+      // 1. match the tile colours to the base map over the same area, so the
+      //    patch does not read as a different shade where it meets the globe
+      try {
+        const base = (detail && hiMap ? hiMap.image : colorMap?.image);
+        if (base) {
+          const n2 = 2 ** z;
+          const lonMin = (x0 / n2) * 360 - 180;
+          const lonMax = ((x0 + N) / n2) * 360 - 180;
+          const latTop = tileLatEdge(z, y0);
+          const latBot = tileLatEdge(z, y0 + N);
+          const u0 = (lonMin + 180) / 360;
+          const u1 = (lonMax + 180) / 360;
+          const v0 = 1 - (latTop + 90) / 180;
+          const v1 = 1 - (latBot + 90) / 180;
+          const ref = avgColorRect(base, u0, v0, u1, v1);
+          const mine = avgColorRect(canvas, 0, 0, 1, 1);
+          if (ref && mine) {
+            const gain = [0, 1, 2].map((i) =>
+              Math.max(0.5, Math.min(2.0, (ref[i] + 1) / (mine[i] + 1))),
+            );
+            const img = ctx.getImageData(0, 0, W, W);
+            const d = img.data;
+            for (let i = 0; i < d.length; i += 4) {
+              d[i] = Math.min(255, d[i] * gain[0]);
+              d[i + 1] = Math.min(255, d[i + 1] * gain[1]);
+              d[i + 2] = Math.min(255, d[i + 2] * gain[2]);
+            }
+            ctx.putImageData(img, 0, 0);
+          }
+        }
+      } catch (e) { /* colour match is best effort */ }
+
+      // 2. fade the patch out toward its edges so there is no hard seam
+      const g = ctx.createRadialGradient(W / 2, W / 2, W * 0.3, W / 2, W / 2, W * 0.5);
+      g.addColorStop(0, 'rgba(0,0,0,1)');
+      g.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.globalCompositeOperation = 'destination-in';
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, W, W);
+      ctx.globalCompositeOperation = 'source-over';
+
       const tex = new THREE.CanvasTexture(canvas);
       tex.colorSpace = THREE.SRGBColorSpace;
       tex.anisotropy = 8;
-      setSat({ tex, z, x0, y0 });
+      const nmap = normalFromCanvas(canvas, 1.6);
+      setSat({ tex, nmap, z, x0, y0 });
     });
   };
 
@@ -820,7 +920,13 @@ const Earth = ({ weatherData, targetCoords, onGlobeClick, strikes, placePhoto, l
 
       {sat && detail && satGeo && (
         <mesh geometry={satGeo}>
-          <meshStandardMaterial map={sat.tex} roughness={0.9} metalness={0} />
+          <meshStandardMaterial
+            map={sat.tex}
+            normalMap={sat.nmap}
+            normalScale={new THREE.Vector2(0.9, 0.9)}
+            roughness={0.95}
+            metalness={0}
+          />
         </mesh>
       )}
 
