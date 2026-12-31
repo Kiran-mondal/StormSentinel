@@ -11,6 +11,12 @@ import { RGBELoader } from 'three/examples/jsm/loaders/RGBELoader.js';
 import { connectLightning, distanceKm, bearingDeg, compass } from './lightning';
 import { Zap, Pin, MapPin, Pencil, X } from 'lucide-react';
 
+// The globe turns like the real Earth: one sidereal day per full turn, sped up
+// 60x so the motion is visible (1 real second = 1 minute on Earth).
+const EARTH_DAY_SECONDS = 86164;
+const TIME_LAPSE = 60;
+const SPIN_RATE = (Math.PI * 2) / (EARTH_DAY_SECONDS / TIME_LAPSE);
+
 // A strike inside this radius triggers an alert (browser notification + red banner).
 const ALERT_RADIUS_MIN = 5;
 const ALERT_RADIUS_MAX = 100;
@@ -450,20 +456,73 @@ const Atmosphere = () => {
 };
 
 // --- থ্রিডি পৃথিবী ও AR পপ-আপ ---
-const Earth = ({ weatherData, targetCoords, onGlobeClick, strikes }) => {
+const Earth = ({ weatherData, targetCoords, onGlobeClick, strikes, placePhoto }) => {
   const earthRef = useRef();
   const sphereRef = useRef(); 
   const [hidden, setHidden] = useState(false); 
+  const { camera, controls } = useThree();
+  const flyRef = useRef(null);
+  const focusRef = useRef(null);
 
   const [colorMap, bumpMap] = useTexture([
     'https://unpkg.com/three-globe/example/img/earth-blue-marble.jpg',
     'https://unpkg.com/three-globe/example/img/earth-topology.png'
   ]);
 
-  // delta-time spin: the globe turns at the same speed on a slow phone as on a
-  // fast desktop, instead of slowing down with the frame rate
+  // A new city: turn the globe so it faces the camera, then fly the camera down
+  // to it. About a second, eased.
+  useEffect(() => {
+    const g = earthRef.current;
+    if (!g || !targetCoords || !camera) return;
+    const P = new THREE.Vector3(...globePoint(targetCoords.lat, targetCoords.lon, 1));
+    g.rotation.y = Math.atan2(-P.x, P.z);
+    focusRef.current = P.clone();
+    const r = Math.hypot(P.x, P.z);
+    const W = new THREE.Vector3(0, P.y, r);
+    const N = W.clone().normalize();
+    flyRef.current = {
+      t: 0,
+      fromPos: camera.position.clone(),
+      toPos: W.clone().addScaledVector(N, 0.95),
+      fromTarget: controls ? controls.target.clone() : new THREE.Vector3(),
+      toTarget: W.clone(),
+    };
+  }, [targetCoords, camera, controls]);
+
+  // delta-time spin at Earth's own rate, the fly-to camera, and the camera
+  // staying on the chosen city while the globe turns under it
   useFrame((state, dt) => {
-    if (earthRef.current) earthRef.current.rotation.y += dt * 0.06;
+    const g = earthRef.current;
+    if (!g) return;
+
+    const fly = flyRef.current;
+    if (fly) {
+      fly.t = Math.min(1, fly.t + dt / 1.2);
+      const k = fly.t * fly.t * (3 - 2 * fly.t);
+      camera.position.lerpVectors(fly.fromPos, fly.toPos, k);
+      if (controls) {
+        controls.target.lerpVectors(fly.fromTarget, fly.toTarget, k);
+        controls.update();
+      }
+      if (fly.t >= 1) flyRef.current = null;
+      return;
+    }
+
+    g.rotation.y += dt * SPIN_RATE;
+
+    if (focusRef.current && controls) {
+      const P = focusRef.current;
+      const a = g.rotation.y;
+      const W = new THREE.Vector3(
+        P.x * Math.cos(a) + P.z * Math.sin(a),
+        P.y,
+        -P.x * Math.sin(a) + P.z * Math.cos(a),
+      );
+      const delta = W.clone().sub(controls.target);
+      camera.position.add(delta);
+      controls.target.copy(W);
+      controls.update();
+    }
   });
 
   const get3DPosition = globePoint;
@@ -493,8 +552,8 @@ const Earth = ({ weatherData, targetCoords, onGlobeClick, strikes }) => {
     onGlobeClick(lat, lon);
   };
 
-  let bgUrl = regionalLandmarks["default"];
-  if (weatherData && weatherData.location) {
+  let bgUrl = placePhoto || regionalLandmarks["default"];
+  if (!placePhoto && weatherData && weatherData.location) {
     const locName = weatherData.location.toLowerCase();
     for (let key in regionalLandmarks) {
       if (locName.includes(key)) { bgUrl = regionalLandmarks[key]; break; }
@@ -557,6 +616,7 @@ const Earth = ({ weatherData, targetCoords, onGlobeClick, strikes }) => {
 export default function App() {
   const [searchCity, setSearchCity] = useState('');
   const [weatherData, setWeatherData] = useState(null);
+  const [placePhoto, setPlacePhoto] = useState(null);
   const [targetCoords, setTargetCoords] = useState(null);
   const [loading, setLoading] = useState(false);
   
@@ -802,6 +862,23 @@ export default function App() {
       .catch(() => { if (alive) setRanked(null); });
     return () => { alive = false; };
   }, [showBookmarks, savedLocations]);
+
+  // A photo of the place for the globe label: Wikipedia's summary thumbnail
+  // (a real photo of the city / landmark), falling back to the built-in set.
+  useEffect(() => {
+    const name = weatherData?.location;
+    if (!name) { setPlacePhoto(null); return; }
+    let alive = true;
+    setPlacePhoto(null);
+    fetch(`https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(name)}`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (!alive) return;
+        setPlacePhoto(d?.thumbnail?.source || d?.originalimage?.source || null);
+      })
+      .catch(() => { if (alive) setPlacePhoto(null); });
+    return () => { alive = false; };
+  }, [weatherData?.location]);
 
   const isCurrentlySaved = savedLocations.some(s => s.name === weatherData?.location);
 
@@ -1080,11 +1157,11 @@ export default function App() {
         <ambientLight intensity={0.2} />
         <directionalLight position={[5, 3, 4]} intensity={2.0} />
         <Stars radius={100} depth={50} count={500} factor={4} saturation={0} fade speed={1} />
-        <Earth weatherData={weatherData} targetCoords={targetCoords} onGlobeClick={handleGlobeClick} strikes={lightning.recent} />
+        <Earth weatherData={weatherData} targetCoords={targetCoords} onGlobeClick={handleGlobeClick} strikes={lightning.recent} placePhoto={placePhoto} />
         <SpaceDust />
         <SkyHDRI />
         <Bloom />
-        <OrbitControls enablePan={false} enableDamping dampingFactor={0.05} minDistance={1.5} maxDistance={4} />
+        <OrbitControls enablePan={false} enableDamping dampingFactor={0.05} minDistance={0.5} maxDistance={4} makeDefault />
       </Canvas>
     </div>
   );
