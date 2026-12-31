@@ -507,7 +507,21 @@ const Earth = ({ weatherData, targetCoords, onGlobeClick, strikes, placePhoto, l
   const earthRef = useRef();
   const sphereRef = useRef(); 
   const [hidden, setHidden] = useState(false); 
+  const [copied, setCopied] = useState(false);
   const { camera, controls } = useThree();
+
+  // Tap the pin label to copy the place's coordinate pair.
+  const copyCoords = () => {
+    if (!targetCoords) return;
+    const text = `${targetCoords.lat.toFixed(4)}, ${targetCoords.lon.toFixed(4)}`;
+    const done = () => {
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1500);
+    };
+    if (navigator.clipboard?.writeText) {
+      navigator.clipboard.writeText(text).then(done).catch(() => {});
+    }
+  };
   const flyRef = useRef(null);
   const focusRef = useRef(null);
 
@@ -684,7 +698,12 @@ const Earth = ({ weatherData, targetCoords, onGlobeClick, strikes, placePhoto, l
           onOcclude={setHidden} 
         >
           <div className={`pointer-events-none block scale-90 md:scale-100 transform -translate-y-12 transition-opacity duration-300 ${hidden ? 'opacity-0' : 'opacity-100'}`}>
-            <div className="relative w-40 h-16 rounded-xl border border-cyan-400/50 shadow-[0_0_20px_rgba(76,215,246,0.5)] overflow-hidden flex flex-col justify-center text-center">
+            <div
+              onClick={copyCoords}
+              role="button"
+              title="Copy coordinates"
+              className="pointer-events-auto cursor-pointer relative w-40 min-h-16 py-1 rounded-xl border border-cyan-400/50 shadow-[0_0_20px_rgba(76,215,246,0.5)] overflow-hidden flex flex-col justify-center text-center"
+            >
               <div 
                 className="absolute inset-0 bg-cover bg-center opacity-60 mix-blend-screen transition-all duration-500"
                 style={{ backgroundImage: `url('${bgUrl}')` }}
@@ -695,6 +714,9 @@ const Earth = ({ weatherData, targetCoords, onGlobeClick, strikes, placePhoto, l
                 <p className="text-white font-bold text-sm drop-shadow-lg truncate">{weatherData.location}</p>
                 <p className="text-cyan-400 text-[10px] font-bold drop-shadow-lg mt-0.5">{weatherData.temp}°C • {weatherData.status}</p>
                 {localTime && <p className="text-slate-300 text-[10px] drop-shadow-lg">{localTime} local time</p>}
+                <p className="text-[9px] drop-shadow-lg mt-0.5 text-cyan-200/80">
+                  {copied ? 'Copied' : `${targetCoords.lat.toFixed(3)}, ${targetCoords.lon.toFixed(3)}`}
+                </p>
               </div>
             </div>
             <div className="w-0 h-0 border-l-[8px] border-l-transparent border-r-[8px] border-r-transparent border-t-[10px] border-t-cyan-400/70 mx-auto"></div>
