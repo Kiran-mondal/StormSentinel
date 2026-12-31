@@ -792,16 +792,21 @@ const Earth = ({ weatherData, targetCoords, onGlobeClick, strikes, placePhoto, l
         <Html 
           position={get3DPosition(targetCoords.lat, targetCoords.lon)} 
           center 
+          style={{ pointerEvents: 'none' }}
           occlude={[sphereRef]} 
           onOcclude={setHidden} 
         >
           <div className={`pointer-events-none block scale-90 md:scale-100 transform -translate-y-12 transition-opacity duration-300 ${hidden ? 'opacity-0' : 'opacity-100'}`}>
             <div
-              onClick={copyCoords}
-              role="button"
-              title="Copy coordinates"
-              className="pointer-events-auto cursor-pointer relative w-40 min-h-16 py-1 rounded-xl border border-cyan-400/50 shadow-[0_0_20px_rgba(76,215,246,0.5)] overflow-hidden flex flex-col justify-center text-center"
+              className="pointer-events-none relative w-40 min-h-16 py-1 rounded-xl border border-cyan-400/50 shadow-[0_0_20px_rgba(76,215,246,0.5)] overflow-hidden flex flex-col justify-center text-center"
             >
+              <button
+                onClick={copyCoords}
+                title="Copy coordinates"
+                className="pointer-events-auto absolute top-1 right-1 z-20 text-[9px] px-1.5 py-0.5 rounded bg-black/50 text-cyan-200 border border-cyan-400/40 hover:bg-black/70"
+              >
+                {copied ? 'Copied' : 'Copy'}
+              </button>
               <div 
                 className="absolute inset-0 bg-cover bg-center opacity-60 mix-blend-screen transition-all duration-500"
                 style={{ backgroundImage: `url('${bgUrl}')` }}
@@ -819,7 +824,7 @@ const Earth = ({ weatherData, targetCoords, onGlobeClick, strikes, placePhoto, l
                   <p className="text-white font-bold text-sm drop-shadow-lg animate-pulse">Loading…</p>
                 )}
                 <p className="text-[9px] drop-shadow-lg mt-0.5 text-cyan-200/80">
-                  {copied ? 'Copied' : `${targetCoords.lat.toFixed(3)}, ${targetCoords.lon.toFixed(3)}`}
+                  {`${targetCoords.lat.toFixed(3)}, ${targetCoords.lon.toFixed(3)}`}
                 </p>
               </div>
             </div>
@@ -837,6 +842,12 @@ export default function App() {
   const [weatherData, setWeatherData] = useState(null);
   const [placePhoto, setPlacePhoto] = useState(null);
   const [notice, setNotice] = useState(null);
+  // Point tracker: the last steps of every click / search, so a stuck pin can
+  // be traced (which point was clicked, what name it got, what the API said).
+  const [tracker, setTracker] = useState([]);
+  const [showTracker, setShowTracker] = useState(false);
+  const track = (kind, text) =>
+    setTracker((prev) => [...prev.slice(-24), { t: Date.now(), kind, text }]);
   const [localTime, setLocalTime] = useState('');
   const [sunPos, setSunPos] = useState(() => subsolarPoint());
   useEffect(() => {
@@ -877,14 +888,21 @@ export default function App() {
     try {
       const res = await fetch(`https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${lat}&longitude=${lon}&localityLanguage=en`);
       const data = await res.json();
-      return data.city || data.locality || data.principalSubdivision || data.countryName || `Lat: ${lat.toFixed(1)}, Lon: ${lon.toFixed(1)}`;
+      const name = data.city || data.locality || data.principalSubdivision || data.countryName || `Lat: ${lat.toFixed(1)}, Lon: ${lon.toFixed(1)}`;
+      track('name', `${name}  (reverse geocode ${res.status})`);
+      return name;
     } catch (e) {
+      track('name', `reverse geocode failed — using "Lat: …, Lon: …"`);
       return `Lat: ${lat.toFixed(1)}, Lon: ${lon.toFixed(1)}`;
     }
   };
 
   const fetchWeather = async (city = '', lat = null, lon = null) => {
     setLoading(true);
+    const t0 = performance.now();
+    track('point', lat !== null && lon !== null
+      ? `clicked ${Number(lat).toFixed(3)}, ${Number(lon).toFixed(3)}`
+      : `searched "${city}"`);
     try {
       let finalCity = city;
       if (lat !== null && lon !== null) {
@@ -904,6 +922,7 @@ export default function App() {
       // The city lookup found nothing: say so briefly, offer the closest real
       // city the API could find, and keep the old view.
       if (data.error) {
+        track('error', `${data.error}${data.suggestions?.length ? ' → ' + data.suggestions.join(', ') : ''}`);
         setNotice({
           text: `City not found: ${finalCity || 'unknown'}`,
           suggest: data.suggestions || (data.suggestion ? [data.suggestion] : []),
@@ -927,6 +946,7 @@ export default function App() {
       }
 
       if (lat !== null && lon !== null) data.location = finalCity;
+      track('ok', `${data.location} · ${data.temp}°C · ${Math.round(performance.now() - t0)} ms`);
       setWeatherData(data);
       // The pin always sits on the place just fetched: a name search moves it
       // to the city the API geocoded, and if there are no coordinates at all
@@ -937,6 +957,7 @@ export default function App() {
       else setTargetCoords(null);
       
     } catch (err) {
+      track('error', `request failed: ${err.message || err}`);
       console.error("API Error:", err);
     }
     setLoading(false);
@@ -1201,6 +1222,38 @@ export default function App() {
           </button>
         </div>
       </div>
+
+      {/* Point tracker: what happened to the last clicks / searches */}
+      <button
+        onClick={() => setShowTracker((v) => !v)}
+        className="absolute bottom-3 right-3 z-30 text-[10px] font-semibold px-2 py-1 rounded-lg border border-white/15 bg-black/50 text-slate-300 hover:text-white pointer-events-auto"
+      >
+        {showTracker ? 'Hide tracker' : 'Tracker'}
+      </button>
+      {showTracker && (
+        <div className="absolute bottom-10 right-3 z-30 w-72 max-h-60 overflow-y-auto rounded-xl border border-white/15 bg-black/75 backdrop-blur-md p-2 text-[10px] font-mono pointer-events-auto">
+          {tracker.length === 0 ? (
+            <p className="text-slate-500">No clicks yet — click the globe or search a city.</p>
+          ) : (
+            tracker.map((e, i) => (
+              <p
+                key={i}
+                className={
+                  e.kind === 'error'
+                    ? 'text-red-300'
+                    : e.kind === 'ok'
+                      ? 'text-green-300'
+                      : e.kind === 'point'
+                        ? 'text-cyan-300'
+                        : 'text-slate-300'
+                }
+              >
+                {new Date(e.t).toLocaleTimeString()} · {e.kind} · {e.text}
+              </p>
+            ))
+          )}
+        </div>
+      )}
 
       {/* City-not-found notice */}
       {notice && (
