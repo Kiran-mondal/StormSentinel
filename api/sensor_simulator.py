@@ -14,10 +14,10 @@ GEO_URL = "https://geocoding-api.open-meteo.com/v1/search"
 
 
 def suggest_city(name):
-    """The closest real city name the geocoder knows, or None.
+    """Up to two closest real city names the geocoder knows (may be empty).
 
     The geocoder has no fuzzy search, so ask it for a few names that start
-    like the query and pick the closest one by edit distance.
+    like the query and pick the closest ones by edit distance.
     """
     try:
         candidates = []
@@ -33,11 +33,10 @@ def suggest_city(name):
             if candidates:
                 break
         if not candidates:
-            return None
-        match = difflib.get_close_matches(name, candidates, n=1, cutoff=0.4)
-        return match[0] if match else None
+            return []
+        return difflib.get_close_matches(name, candidates, n=2, cutoff=0.4)
     except Exception:
-        return None
+        return []
 
 def get_real_storm_data(city=None, lat=None, lon=None):
     try:
@@ -63,7 +62,7 @@ def get_real_storm_data(city=None, lat=None, lon=None):
                 lon = max(-180.0, min(180.0, float(lon)))
                 location_name = clean_city
             else:
-                return {"error": "City not found", "suggestion": suggest_city(clean_city)}
+                return {"error": "City not found", "suggestions": suggest_city(clean_city)}
         elif lat is not None and lon is not None:
             # SECURITY FIX: Ensure lat and lon are valid floats within geographical bounds
             lat = max(-90.0, min(90.0, float(lat)))

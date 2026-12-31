@@ -761,7 +761,7 @@ export default function App() {
       if (data.error) {
         setNotice({
           text: `City not found: ${finalCity || 'unknown'}`,
-          suggest: data.suggestion || null,
+          suggest: data.suggestions || (data.suggestion ? [data.suggestion] : []),
         });
         setLoading(false);
         return;
@@ -1049,14 +1049,15 @@ export default function App() {
       {notice && (
         <div className="absolute top-24 md:top-20 left-1/2 -translate-x-1/2 z-30 bg-amber-400/15 border border-amber-400/50 backdrop-blur-md px-4 py-2 rounded-xl shadow-lg pointer-events-auto flex items-center gap-2">
           <p className="text-amber-200 text-xs font-semibold">{notice.text}</p>
-          {notice.suggest && (
+          {notice.suggest?.map((name) => (
             <button
-              onClick={() => { setNotice(null); fetchWeather(notice.suggest); }}
+              key={name}
+              onClick={() => { setNotice(null); fetchWeather(name); }}
               className="text-xs font-semibold text-cyan-300 underline underline-offset-2 hover:text-cyan-200"
             >
-              Did you mean {notice.suggest}?
+              {name}
             </button>
-          )}
+          ))}
         </div>
       )}
 
