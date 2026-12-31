@@ -508,7 +508,7 @@ const Earth = ({ weatherData, targetCoords, onGlobeClick, strikes, placePhoto, l
   const sphereRef = useRef(); 
   const [hidden, setHidden] = useState(false); 
   const [copied, setCopied] = useState(false);
-  const { camera, controls } = useThree();
+  const { camera, gl } = useThree();
 
   // Tap the pin label to copy the place name with its coordinate pair.
   const copyCoords = () => {
@@ -523,77 +523,59 @@ const Earth = ({ weatherData, targetCoords, onGlobeClick, strikes, placePhoto, l
       navigator.clipboard.writeText(text).then(done).catch(() => {});
     }
   };
-  const flyRef = useRef(null);
-  const focusRef = useRef(null);
 
   const [colorMap, bumpMap] = useTexture([
     'https://unpkg.com/three-globe/example/img/earth-blue-marble.jpg',
     'https://unpkg.com/three-globe/example/img/earth-topology.png'
   ]);
 
-  // A new city: turn the globe so it faces the camera, then fly the camera down
-  // to it. About a second, eased.
-  useEffect(() => {
-    const g = earthRef.current;
-    if (!g || !targetCoords || !camera) return;
-    const P = new THREE.Vector3(...globePoint(targetCoords.lat, targetCoords.lon, 1));
-    g.rotation.y = Math.atan2(-P.x, P.z);
-    focusRef.current = P.clone();
-    const r = Math.hypot(P.x, P.z);
-    const W = new THREE.Vector3(0, P.y, r);
-    const N = W.clone().normalize();
-    // On a phone the metrics panel covers the lower half, so look a little
-    // below the city (it then sits in the top part of the screen) and stay a
-    // bit further out.
-    const small = typeof window !== 'undefined' && window.innerWidth < 768;
-    const dist = small ? 1.25 : 0.95;
-    const look = small ? W.clone().add(new THREE.Vector3(0, -0.25, 0)) : W.clone();
-    flyRef.current = {
-      t: 0,
-      fromPos: camera.position.clone(),
-      toPos: W.clone().addScaledVector(N, dist),
-      fromTarget: controls ? controls.target.clone() : new THREE.Vector3(),
-      toTarget: look,
-    };
-  }, [targetCoords, camera, controls]);
+  // Zoom-based detail: when the camera comes close the 4K map is stretched, so
+  // an 8K day map is fetched once and swapped in. Going back out shows the 4K
+  // one again. The camera itself stays free: no automatic turn or fly.
+  const [detail, setDetail] = useState(false);
+  const [hiMap, setHiMap] = useState(null);
+  const detailRef = useRef(false);
 
-  // delta-time spin at Earth's own rate, the fly-to camera, and the camera
-  // staying on the chosen city while the globe turns under it
+  useEffect(() => {
+    if (!detail || hiMap) return;
+    let alive = true;
+    new THREE.TextureLoader().load(
+      'https://cdn.jsdelivr.net/gh/quirq-ai/quirqy@quirq/public/textures/8k_earth_daymap.jpg',
+      (t) => {
+        if (!alive) { t.dispose(); return; }
+        t.colorSpace = THREE.SRGBColorSpace;
+        t.anisotropy = 8;
+        setHiMap(t);
+      },
+      undefined,
+      () => {},
+    );
+    return () => { alive = false; };
+  }, [detail, hiMap]);
+
+  // sharper texels on the 4K map at grazing angles
+  useEffect(() => {
+    try {
+      const max = gl.capabilities.getMaxAnisotropy();
+      colorMap.anisotropy = Math.min(8, max);
+      colorMap.needsUpdate = true;
+    } catch (e) { /* ignore */ }
+  }, [colorMap, gl]);
+
+  // delta-time spin at Earth's own rate
   useFrame((state, dt) => {
     const g = earthRef.current;
     if (!g) return;
-
-    const fly = flyRef.current;
-    if (fly) {
-      fly.t = Math.min(1, fly.t + dt / 1.2);
-      const k = fly.t * fly.t * (3 - 2 * fly.t);
-      camera.position.lerpVectors(fly.fromPos, fly.toPos, k);
-      if (controls) {
-        controls.target.lerpVectors(fly.fromTarget, fly.toTarget, k);
-        controls.update();
-      }
-      if (fly.t >= 1) flyRef.current = null;
-      return;
-    }
-
     g.rotation.y += dt * SPIN_RATE;
 
-    if (focusRef.current && controls) {
-      const P = focusRef.current;
-      const a = g.rotation.y;
-      const W = new THREE.Vector3(
-        P.x * Math.cos(a) + P.z * Math.sin(a),
-        P.y,
-        -P.x * Math.sin(a) + P.z * Math.cos(a),
-      );
-      const small = typeof window !== 'undefined' && window.innerWidth < 768;
-      const look = small ? W.clone().add(new THREE.Vector3(0, -0.25, 0)) : W.clone();
-      const delta = look.clone().sub(controls.target);
-      camera.position.add(delta);
-      controls.target.copy(look);
-      controls.update();
+    const near = camera.position.length() < 1.9;
+    if (near !== detailRef.current) {
+      detailRef.current = near;
+      setDetail(near);
     }
   });
+
+  const mapNow = detail && hiMap ? hiMap : colorMap;
 
   const sunVec = useMemo(() => new THREE.Vector3(...globePoint(sun.lat, sun.lon, 1)), [sun]);
 
@@ -637,7 +619,7 @@ const Earth = ({ weatherData, targetCoords, onGlobeClick, strikes, placePhoto, l
       <mesh ref={sphereRef} onClick={handleClick}>
         <sphereGeometry args={[1, 128, 128]} />
         <meshStandardMaterial
-          map={colorMap}
+          map={mapNow}
           bumpMap={bumpMap}
           bumpScale={0.015}
           normalMap={derived || null}
@@ -650,7 +632,7 @@ const Earth = ({ weatherData, targetCoords, onGlobeClick, strikes, placePhoto, l
           displacementScale={0.014}
         />
       </mesh>
-      <Ocean map={colorMap} sun={sunVec} />
+      <Ocean map={mapNow} sun={sunVec} />
       {/* the sun's light, from the real subsolar direction */}
       <directionalLight position={[sunVec.x * 10, sunVec.y * 10, sunVec.z * 10]} intensity={2.0} />
 
