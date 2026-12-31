@@ -511,12 +511,18 @@ const Earth = ({ weatherData, targetCoords, onGlobeClick, strikes, placePhoto, l
     const r = Math.hypot(P.x, P.z);
     const W = new THREE.Vector3(0, P.y, r);
     const N = W.clone().normalize();
+    // On a phone the metrics panel covers the lower half, so look a little
+    // below the city (it then sits in the top part of the screen) and stay a
+    // bit further out.
+    const small = typeof window !== 'undefined' && window.innerWidth < 768;
+    const dist = small ? 1.25 : 0.95;
+    const look = small ? W.clone().add(new THREE.Vector3(0, -0.25, 0)) : W.clone();
     flyRef.current = {
       t: 0,
       fromPos: camera.position.clone(),
-      toPos: W.clone().addScaledVector(N, 0.95),
+      toPos: W.clone().addScaledVector(N, dist),
       fromTarget: controls ? controls.target.clone() : new THREE.Vector3(),
-      toTarget: W.clone(),
+      toTarget: look,
     };
   }, [targetCoords, camera, controls]);
 
@@ -549,9 +555,11 @@ const Earth = ({ weatherData, targetCoords, onGlobeClick, strikes, placePhoto, l
         P.y,
         -P.x * Math.sin(a) + P.z * Math.cos(a),
       );
-      const delta = W.clone().sub(controls.target);
+      const small = typeof window !== 'undefined' && window.innerWidth < 768;
+      const look = small ? W.clone().add(new THREE.Vector3(0, -0.25, 0)) : W.clone();
+      const delta = look.clone().sub(controls.target);
       camera.position.add(delta);
-      controls.target.copy(W);
+      controls.target.copy(look);
       controls.update();
     }
   });
