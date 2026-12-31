@@ -278,6 +278,9 @@ const GradeShader = {
   `,
 };
 
+// The raw equirect HDRI, kept so the ocean shader can reflect the sky.
+let skyEquirect = null;
+
 // HDRI sky: a real 360 photo of the night sky (stars and the Milky Way), used
 // as the backdrop and, prefiltered into a PMREM environment, as the light and
 // the reflection on the globe.
@@ -288,6 +291,7 @@ function SkyHDRI() {
     new RGBELoader().load('/sky-night.hdr', (tex) => {
       if (!alive) { tex.dispose(); return; }
       tex.mapping = THREE.EquirectangularReflectionMapping;
+      skyEquirect = tex;
       scene.background = tex;
       scene.backgroundIntensity = 0.35;
       const pmrem = new THREE.PMREMGenerator(gl);
@@ -355,38 +359,47 @@ function Bloom() {
 
 // Ocean water: a shell just above the globe, drawn only where the colour map
 // says there is water, with moving waves, a fresnel sky sheen and a sun glint.
+const EMPTY_TEX = new THREE.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1);
+EMPTY_TEX.needsUpdate = true;
+
 function Ocean({ map, sun }) {
   const uniforms = useMemo(() => ({
     uMap: { value: map },
     uTime: { value: 0 },
     uSunDir: { value: new THREE.Vector3(5, 3, 4).normalize() },
+    uSky: { value: EMPTY_TEX },
   }), [map]);
 
   useFrame((state, dt) => {
     uniforms.uTime.value += dt;
     if (sun) uniforms.uSunDir.value.copy(sun);
+    if (skyEquirect && uniforms.uSky.value !== skyEquirect) uniforms.uSky.value = skyEquirect;
   });
 
   const vertexShader = `
     varying vec2 vUv;
     varying vec3 vNormal;
     varying vec3 vView;
+    varying vec3 vWPos;
     void main() {
       vUv = uv;
       vNormal = normalize(normalMatrix * normal);
       vec4 mv = modelViewMatrix * vec4(position, 1.0);
       vView = normalize(-mv.xyz);
+      vWPos = (modelMatrix * vec4(position, 1.0)).xyz;
       gl_Position = projectionMatrix * mv;
     }
   `;
 
   const fragmentShader = `
     uniform sampler2D uMap;
+    uniform sampler2D uSky;
     uniform float uTime;
     uniform vec3 uSunDir;
     varying vec2 vUv;
     varying vec3 vNormal;
     varying vec3 vView;
+    varying vec3 vWPos;
 
     void main() {
       vec3 base = texture2D(uMap, vUv).rgb;
@@ -409,9 +422,21 @@ function Ocean({ map, sun }) {
       float spec = pow(max(dot(n, H), 0.0), 60.0);
       float fres = pow(1.0 - max(dot(n, V), 0.0), 3.0);
 
-      // added on top of the globe's own water colour: a sky sheen at the rim,
-      // a sun glint, and a faint wave shimmer
-      vec3 col = vec3(0.55, 0.75, 1.0) * fres * 0.45
+      // mirror reflection of the sky: reflect the view about the wave normal
+      // and read the equirect HDRI (stars and the Milky Way show on the water)
+      vec3 nW = normalize((vec4(n, 0.0) * viewMatrix).xyz);
+      vec3 Vw = normalize(cameraPosition - vWPos);
+      vec3 R = reflect(-Vw, nW);
+      vec2 ruv = vec2(
+        atan(R.z, R.x) / 6.28318530718 + 0.5,
+        asin(clamp(R.y, -1.0, 1.0)) / 3.14159265359 + 0.5
+      );
+      vec3 sky = texture2D(uSky, ruv).rgb;
+
+      // added on top of the globe's own water colour: the sky reflection, a
+      // sun glint, and a faint wave shimmer
+      vec3 col = vec3(0.55, 0.75, 1.0) * fres * 0.30
+               + sky * (0.25 + fres) * 1.1
                + vec3(1.0, 0.95, 0.85) * spec * 1.1
                + base * 0.10 * (0.5 + 0.5 * w3);
       gl_FragColor = vec4(col, ocean);
