@@ -845,9 +845,14 @@ export default function App() {
   // Point tracker: the last steps of every click / search, so a stuck pin can
   // be traced (which point was clicked, what name it got, what the API said).
   const [tracker, setTracker] = useState([]);
-  const [showTracker, setShowTracker] = useState(false);
   const track = (kind, text) =>
     setTracker((prev) => [...prev.slice(-24), { t: Date.now(), kind, text }]);
+
+  // The tracker is invisible on the page: it keeps the log on window so it can
+  // be read from the browser console (window.stormTracker).
+  useEffect(() => {
+    window.stormTracker = tracker;
+  }, [tracker]);
   const [localTime, setLocalTime] = useState('');
   const [sunPos, setSunPos] = useState(() => subsolarPoint());
   useEffect(() => {
@@ -1222,38 +1227,6 @@ export default function App() {
           </button>
         </div>
       </div>
-
-      {/* Point tracker: what happened to the last clicks / searches */}
-      <button
-        onClick={() => setShowTracker((v) => !v)}
-        className="absolute bottom-3 right-3 z-30 text-[10px] font-semibold px-2 py-1 rounded-lg border border-white/15 bg-black/50 text-slate-300 hover:text-white pointer-events-auto"
-      >
-        {showTracker ? 'Hide tracker' : 'Tracker'}
-      </button>
-      {showTracker && (
-        <div className="absolute bottom-10 right-3 z-30 w-72 max-h-60 overflow-y-auto rounded-xl border border-white/15 bg-black/75 backdrop-blur-md p-2 text-[10px] font-mono pointer-events-auto">
-          {tracker.length === 0 ? (
-            <p className="text-slate-500">No clicks yet — click the globe or search a city.</p>
-          ) : (
-            tracker.map((e, i) => (
-              <p
-                key={i}
-                className={
-                  e.kind === 'error'
-                    ? 'text-red-300'
-                    : e.kind === 'ok'
-                      ? 'text-green-300'
-                      : e.kind === 'point'
-                        ? 'text-cyan-300'
-                        : 'text-slate-300'
-                }
-              >
-                {new Date(e.t).toLocaleTimeString()} · {e.kind} · {e.text}
-              </p>
-            ))
-          )}
-        </div>
-      )}
 
       {/* City-not-found notice */}
       {notice && (
