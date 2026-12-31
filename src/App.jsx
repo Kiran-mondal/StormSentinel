@@ -1354,7 +1354,7 @@ export default function App() {
         <SpaceDust />
         <SkyHDRI />
         <Bloom />
-        <OrbitControls enablePan={false} enableDamping dampingFactor={0.05} minDistance={0.5} maxDistance={4} makeDefault />
+        <OrbitControls enablePan={false} enableDamping dampingFactor={0.05} minDistance={1.15} maxDistance={4} makeDefault />
       </Canvas>
     </div>
   );
