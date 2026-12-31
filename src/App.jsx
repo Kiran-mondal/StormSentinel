@@ -355,7 +355,7 @@ function Bloom() {
 
 // Ocean water: a shell just above the globe, drawn only where the colour map
 // says there is water, with moving waves, a fresnel sky sheen and a sun glint.
-function Ocean({ map }) {
+function Ocean({ map, sun }) {
   const uniforms = useMemo(() => ({
     uMap: { value: map },
     uTime: { value: 0 },
@@ -364,6 +364,7 @@ function Ocean({ map }) {
 
   useFrame((state, dt) => {
     uniforms.uTime.value += dt;
+    if (sun) uniforms.uSunDir.value.copy(sun);
   });
 
   const vertexShader = `
@@ -425,7 +426,7 @@ function Ocean({ map }) {
   );
 }
 
-const Atmosphere = () => {
+const Atmosphere = ({ sun }) => {
   const vertexShader = `
     varying vec3 vNormal;
     varying vec3 vWorld;
@@ -449,7 +450,7 @@ const Atmosphere = () => {
   return (
     <mesh>
       <sphereGeometry args={[1.18, 64, 64]} />
-      <shaderMaterial uniforms={{ uSunDir: { value: new THREE.Vector3(5, 3, 4).normalize() } }} vertexShader={vertexShader} fragmentShader={fragmentShader} blending={THREE.AdditiveBlending} side={THREE.BackSide} transparent={true} depthWrite={false} />
+      <shaderMaterial uniforms={{ uSunDir: { value: sun || new THREE.Vector3(5, 3, 4).normalize() } }} vertexShader={vertexShader} fragmentShader={fragmentShader} blending={THREE.AdditiveBlending} side={THREE.BackSide} transparent={true} depthWrite={false} />
     </mesh>
   );
 };
@@ -616,7 +617,9 @@ const Earth = ({ weatherData, targetCoords, onGlobeClick, strikes, placePhoto, l
           displacementScale={0.014}
         />
       </mesh>
-      <Ocean map={colorMap} />
+      <Ocean map={colorMap} sun={sunVec} />
+      {/* the sun's light, from the real subsolar direction */}
+      <directionalLight position={[sunVec.x * 10, sunVec.y * 10, sunVec.z * 10]} intensity={2.0} />
 
       {/* night side: a dark shell that covers the half facing away from the sun */}
       <mesh>
@@ -650,7 +653,7 @@ const Earth = ({ weatherData, targetCoords, onGlobeClick, strikes, placePhoto, l
         <spriteMaterial map={sunTexture()} transparent depthWrite={false} blending={THREE.AdditiveBlending} toneMapped={false} />
       </sprite>
 
-      <Atmosphere />
+      <Atmosphere sun={sunVec} />
 
       <StrikeDots strikes={strikes} />
       <StrikeSparks strikes={strikes} />
@@ -1251,7 +1254,6 @@ export default function App() {
       <Canvas camera={{ position: [0, 0, 2.5], fov: 45 }} gl={{ toneMappingExposure: 1.8 }}>
         <color attach="background" args={['#1b1f26']} />
         <ambientLight intensity={0.2} />
-        <directionalLight position={[5, 3, 4]} intensity={2.0} />
         <Stars radius={100} depth={50} count={500} factor={4} saturation={0} fade speed={1} />
         <Earth weatherData={weatherData} targetCoords={targetCoords} onGlobeClick={handleGlobeClick} strikes={lightning.recent} placePhoto={placePhoto} localTime={localTime} />
         <SpaceDust />
