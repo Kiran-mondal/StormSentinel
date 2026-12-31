@@ -458,6 +458,22 @@ const Atmosphere = ({ sun }) => {
 // Where the sun is straight overhead right now: the subsolar point. Its
 // latitude is the solar declination (the seasons), its longitude follows the
 // UTC hour (15 degrees an hour, noon at the prime meridian).
+// "22.57, 88.36", "22.57 88.36", "22.57N 88.36E" — a coordinate pair typed in
+// the search box instead of a city name.
+function parseCoords(text) {
+  if (!text) return null;
+  const m = String(text)
+    .trim()
+    .match(/^(-?\d+(?:\.\d+)?)\s*°?\s*([NS])?\s*[,;\s]\s*(-?\d+(?:\.\d+)?)\s*°?\s*([EW])?$/i);
+  if (!m) return null;
+  let lat = parseFloat(m[1]);
+  let lon = parseFloat(m[3]);
+  if (m[2]) lat = Math.abs(lat) * (m[2].toUpperCase() === 'S' ? -1 : 1);
+  if (m[4]) lon = Math.abs(lon) * (m[4].toUpperCase() === 'W' ? -1 : 1);
+  if (Math.abs(lat) > 90 || Math.abs(lon) > 180) return null;
+  return { lat, lon };
+}
+
 function subsolarPoint(date = new Date()) {
   const start = Date.UTC(date.getUTCFullYear(), 0, 0);
   const dayOfYear = (date.getTime() - start) / 86400000;
@@ -797,6 +813,18 @@ export default function App() {
     setLoading(false);
   };
 
+  // Search box: a coordinate pair goes straight to the globe, anything else
+  // is treated as a city name.
+  const handleSearch = (text) => {
+    const coords = parseCoords(text);
+    if (coords) {
+      setSearchCity('');
+      fetchWeather('', coords.lat, coords.lon);
+    } else {
+      fetchWeather(text);
+    }
+  };
+
   const handleGlobeClick = (lat, lon) => {
     setSearchCity(''); 
     fetchWeather('', lat, lon);
@@ -1029,11 +1057,11 @@ export default function App() {
         <div className="flex gap-2 w-full md:w-auto justify-end">
           <input 
             type="text" 
-            placeholder="Search city..." 
+            placeholder="Search city or 22.57, 88.36" 
             className="bg-black/40 border border-white/10 rounded-xl px-4 py-2.5 outline-none focus:border-cyan-400/50 text-sm w-full md:w-64 backdrop-blur-md hidden md:block"
             value={searchCity}
             onChange={(e) => setSearchCity(e.target.value)}
-            onKeyDown={(e) => e.key === 'Enter' && fetchWeather(searchCity)}
+            onKeyDown={(e) => e.key === 'Enter' && handleSearch(searchCity)}
           />
           <button 
             onClick={() => setShowBookmarks(!showBookmarks)}
@@ -1125,11 +1153,11 @@ export default function App() {
         <div className="flex md:hidden mb-2 gap-2">
           <input 
             type="text" 
-            placeholder="Search city..." 
+            placeholder="Search city or 22.57, 88.36" 
             className="bg-black/40 border border-white/10 rounded-xl px-4 py-2.5 outline-none focus:border-cyan-400/50 text-sm w-full backdrop-blur-md"
             value={searchCity}
             onChange={(e) => setSearchCity(e.target.value)}
-            onKeyDown={(e) => e.key === 'Enter' && fetchWeather(searchCity)}
+            onKeyDown={(e) => e.key === 'Enter' && handleSearch(searchCity)}
           />
         </div>
 
