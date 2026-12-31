@@ -455,7 +455,7 @@ const Atmosphere = () => {
 };
 
 // --- থ্রিডি পৃথিবী ও AR পপ-আপ ---
-const Earth = ({ weatherData, targetCoords, onGlobeClick, strikes, placePhoto }) => {
+const Earth = ({ weatherData, targetCoords, onGlobeClick, strikes, placePhoto, localTime }) => {
   const earthRef = useRef();
   const sphereRef = useRef(); 
   const [hidden, setHidden] = useState(false); 
@@ -601,6 +601,7 @@ const Earth = ({ weatherData, targetCoords, onGlobeClick, strikes, placePhoto })
               <div className="relative z-10 px-1">
                 <p className="text-white font-bold text-sm drop-shadow-lg truncate">{weatherData.location}</p>
                 <p className="text-cyan-400 text-[10px] font-bold drop-shadow-lg mt-0.5">{weatherData.temp}°C • {weatherData.status}</p>
+                {localTime && <p className="text-slate-300 text-[10px] drop-shadow-lg">{localTime} local time</p>}
               </div>
             </div>
             <div className="w-0 h-0 border-l-[8px] border-l-transparent border-r-[8px] border-r-transparent border-t-[10px] border-t-cyan-400/70 mx-auto"></div>
@@ -616,6 +617,7 @@ export default function App() {
   const [searchCity, setSearchCity] = useState('');
   const [weatherData, setWeatherData] = useState(null);
   const [placePhoto, setPlacePhoto] = useState(null);
+  const [localTime, setLocalTime] = useState('');
   const [targetCoords, setTargetCoords] = useState(null);
   const [loading, setLoading] = useState(false);
   
@@ -879,6 +881,28 @@ export default function App() {
     return () => { alive = false; };
   }, [weatherData?.location]);
 
+  // The place's own clock, ticking every second from the timezone the API sent.
+  useEffect(() => {
+    if (!weatherData) { setLocalTime(''); return; }
+    const tz = weatherData.timezone;
+    const tick = () => {
+      try {
+        setLocalTime(
+          new Intl.DateTimeFormat('en-GB', {
+            timeZone: tz || undefined,
+            hour: '2-digit',
+            minute: '2-digit',
+          }).format(new Date()),
+        );
+      } catch (e) {
+        setLocalTime(new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }));
+      }
+    };
+    tick();
+    const id = setInterval(tick, 1000);
+    return () => clearInterval(id);
+  }, [weatherData]);
+
   const isCurrentlySaved = savedLocations.some(s => s.name === weatherData?.location);
 
   return (
@@ -1008,6 +1032,7 @@ export default function App() {
                       {isCurrentlySaved ? <Pin className="w-4 h-4" /> : <MapPin className="w-4 h-4" />}
                     </button>
                   </div>
+                  {localTime && <p className="text-[10px] text-slate-400 mt-0.5">{localTime} local time</p>}
                 </div>
                 <p className="text-cyan-400 font-bold text-2xl shrink-0 ml-2">{weatherData.temp}°C</p>
               </div>
@@ -1156,7 +1181,7 @@ export default function App() {
         <ambientLight intensity={0.2} />
         <directionalLight position={[5, 3, 4]} intensity={2.0} />
         <Stars radius={100} depth={50} count={500} factor={4} saturation={0} fade speed={1} />
-        <Earth weatherData={weatherData} targetCoords={targetCoords} onGlobeClick={handleGlobeClick} strikes={lightning.recent} placePhoto={placePhoto} />
+        <Earth weatherData={weatherData} targetCoords={targetCoords} onGlobeClick={handleGlobeClick} strikes={lightning.recent} placePhoto={placePhoto} localTime={localTime} />
         <SpaceDust />
         <SkyHDRI />
         <Bloom />
