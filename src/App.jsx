@@ -583,11 +583,20 @@ const Earth = ({ weatherData, targetCoords, onGlobeClick, strikes, placePhoto, l
     } catch (e) { /* ignore */ }
   }, [colorMap, gl]);
 
-  // delta-time spin at Earth's own rate
+  // delta-time spin at Earth's own rate, or the eased turn to a new city
   useFrame((state, dt) => {
     const g = earthRef.current;
     if (!g) return;
-    g.rotation.y += dt * SPIN_RATE;
+
+    const turn = turnRef.current;
+    if (turn) {
+      turn.t = Math.min(1, turn.t + dt / 1.2);
+      const k = turn.t * turn.t * (3 - 2 * turn.t);
+      g.rotation.y = turn.from + (turn.to - turn.from) * k;
+      if (turn.t >= 1) turnRef.current = null;
+    } else {
+      g.rotation.y += dt * SPIN_RATE;
+    }
 
     const d = camera.position.length();
     const near = d < 1.9;
@@ -687,12 +696,17 @@ const Earth = ({ weatherData, targetCoords, onGlobeClick, strikes, placePhoto, l
   }, [sat]);
 
   // A search (or the first load) turns the globe so the place faces the
-  // camera; the camera itself stays free to drag and zoom.
+  // camera; the camera itself stays free to drag and zoom. The turn is eased
+  // over about 1.2 s and takes the short way round.
+  const turnRef = useRef(null);
   useEffect(() => {
     const g = earthRef.current;
     if (!g || !targetCoords || faceTick === 0) return;
     const P = new THREE.Vector3(...globePoint(targetCoords.lat, targetCoords.lon, 1));
-    g.rotation.y = Math.atan2(-P.x, P.z);
+    const to = Math.atan2(-P.x, P.z);
+    let delta = to - g.rotation.y;
+    delta = Math.atan2(Math.sin(delta), Math.cos(delta));
+    turnRef.current = { from: g.rotation.y, to: g.rotation.y + delta, t: 0 };
   }, [faceTick]);
 
   const sunVec = useMemo(() => new THREE.Vector3(...globePoint(sun.lat, sun.lon, 1)), [sun]);
