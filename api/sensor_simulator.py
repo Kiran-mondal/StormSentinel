@@ -72,15 +72,15 @@ def get_real_storm_data(city=None, lat=None, lon=None):
         wmo_code = current.get("weather_code", 0)
         
         if wmo_code in [95, 96, 99]:
-            storm_status = "THUNDERSTORM DETECTED ⚡"
+            storm_status = "THUNDERSTORM DETECTED"
             risk_level = "CRITICAL"
             chart_val = 100 
         elif wmo_code >= 50:
-            storm_status = "Rain / Heavy Precipitation 🌧️"
+            storm_status = "Rain / Heavy Precipitation"
             risk_level = "ELEVATED"
             chart_val = 50   
         else:
-            storm_status = "Clear / No Storm Activity ☀️"
+            storm_status = "Clear / No Storm Activity"
             risk_level = "LOW"
             chart_val = 10   
             

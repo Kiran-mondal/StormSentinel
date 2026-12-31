@@ -9,6 +9,7 @@ import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { RGBELoader } from 'three/examples/jsm/loaders/RGBELoader.js';
 import { connectLightning, distanceKm, bearingDeg, compass } from './lightning';
+import { Zap, Pin, MapPin, Pencil, X } from 'lucide-react';
 
 // A strike inside this radius triggers an alert (browser notification + red banner).
 const ALERT_RADIUS_MIN = 5;
@@ -618,7 +619,7 @@ export default function App() {
             const text = `Lightning strike ${Math.round(d)} km ${compass(b)} of you`;
             setAlert({ id: now, text });
             if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
-              try { new Notification('StormSentinel ⚡', { body: text, tag: 'lightning-strike' }); } catch (e) { /* ignore */ }
+              try { new Notification('StormSentinel', { body: text, tag: 'lightning-strike' }); } catch (e) { /* ignore */ }
             }
             if (navigator.vibrate) navigator.vibrate([120, 60, 120]);
           }
@@ -672,7 +673,7 @@ export default function App() {
       {/* Header */}
       <div className="absolute top-4 left-4 right-4 z-10 flex flex-col md:flex-row gap-3 justify-between items-start md:items-center pointer-events-auto">
         <div className="flex items-center gap-3 bg-white/5 backdrop-blur-md border border-white/10 px-4 py-2.5 rounded-2xl shadow-lg w-full md:w-auto">
-          <div className="w-8 h-8 md:w-10 md:h-10 bg-cyan-400/10 border border-cyan-400/30 rounded-xl flex items-center justify-center text-lg md:text-xl shadow-[0_0_15px_rgba(76,215,246,0.2)]">⚡</div>
+          <div className="w-8 h-8 md:w-10 md:h-10 bg-cyan-400/10 border border-cyan-400/30 rounded-xl flex items-center justify-center shadow-[0_0_15px_rgba(76,215,246,0.2)]"><Zap className="w-4 h-4 md:w-5 md:h-5 text-cyan-400" /></div>
           <div>
             <h1 className="text-lg md:text-xl font-bold text-white tracking-wide">StormSentinel</h1>
             <p className="text-[9px] md:text-[10px] uppercase tracking-widest text-cyan-400">Live Intelligence</p>
@@ -692,7 +693,7 @@ export default function App() {
             onClick={() => setShowBookmarks(!showBookmarks)}
             className={`border px-4 py-2.5 rounded-xl transition text-sm font-medium shrink-0 flex items-center gap-2 ${showBookmarks ? 'bg-cyan-400/20 border-cyan-400/50 text-cyan-400' : 'bg-white/5 border-white/10 text-white hover:bg-white/10'}`}
           >
-            📌 <span className="hidden md:inline">Saved</span> 
+            <Pin className="w-4 h-4" /> <span className="hidden md:inline">Saved</span> 
             <span className="bg-cyan-400 text-black text-[10px] font-bold px-1.5 rounded-full">{savedLocations.length}</span>
           </button>
         </div>
@@ -701,7 +702,7 @@ export default function App() {
       {/* Lightning alert banner */}
       {alert && (
         <div className="absolute top-24 md:top-20 left-1/2 -translate-x-1/2 z-30 bg-red-500/20 border border-red-400/60 backdrop-blur-md px-4 py-2.5 rounded-2xl shadow-[0_0_25px_rgba(248,113,113,0.35)] pointer-events-none text-center">
-          <p className="text-red-200 text-sm font-semibold">⚡ {alert.text}</p>
+          <p className="text-red-200 text-sm font-semibold">{alert.text}</p>
           <p className="text-[10px] text-red-300/80">{new Date(alert.id).toLocaleTimeString()}</p>
         </div>
       )}
@@ -709,9 +710,9 @@ export default function App() {
       {/* Bookmarks/Saved Locations Sidebar */}
       {showBookmarks && (
         <div className="absolute top-20 right-4 z-20 w-64 max-h-[60vh] overflow-y-auto bg-black/60 backdrop-blur-xl border border-cyan-400/30 p-4 rounded-2xl shadow-2xl pointer-events-auto">
-          <h3 className="text-white font-bold mb-3 border-b border-white/10 pb-2 text-sm">📌 Pinned Locations</h3>
+          <h3 className="text-white font-bold mb-3 border-b border-white/10 pb-2 text-sm">Pinned Locations</h3>
           {savedLocations.length === 0 ? (
-            <p className="text-xs text-slate-400">No locations saved yet. Click the 📍 icon next to a location name to save it.</p>
+            <p className="text-xs text-slate-400">No locations saved yet. Click the pin next to a location name to save it.</p>
           ) : (
             <>
               <p className="text-[10px] text-slate-500 mb-2">{ranked ? 'Stormiest first' : 'Ranking…'}</p>
@@ -739,7 +740,7 @@ export default function App() {
                       onClick={(e) => { e.stopPropagation(); toggleSaveLocation(loc); }} 
                       className="text-slate-500 hover:text-red-400 transition opacity-0 group-hover:opacity-100 text-xs"
                       title="Remove"
-                    >✖</button>
+                    ><X className="w-3.5 h-3.5" /></button>
                   </div>
                 ))}
               </div>
@@ -778,10 +779,10 @@ export default function App() {
                     <p className="text-white font-bold text-base truncate">{weatherData.location}</p>
                     <button 
                       onClick={() => toggleSaveLocation()} 
-                      className={`text-lg transition-transform hover:scale-110 ${isCurrentlySaved ? 'text-cyan-400 drop-shadow-[0_0_8px_rgba(76,215,246,0.8)]' : 'text-slate-500 hover:text-slate-300'}`}
+                      className={`transition-transform hover:scale-110 ${isCurrentlySaved ? 'text-cyan-400 drop-shadow-[0_0_8px_rgba(76,215,246,0.8)]' : 'text-slate-500 hover:text-slate-300'}`}
                       title="Save Location"
                     >
-                      {isCurrentlySaved ? '📌' : '📍'}
+                      {isCurrentlySaved ? <Pin className="w-4 h-4" /> : <MapPin className="w-4 h-4" />}
                     </button>
                   </div>
                 </div>
@@ -865,7 +866,7 @@ export default function App() {
                   />
                 </div>
                 {notifyState === 'granted' && (
-                  <p className="text-[10px] text-red-300 mt-1">🔔 Alerting for strikes within {alertRadius} km</p>
+                  <p className="text-[10px] text-red-300 mt-1">Alerting for strikes within {alertRadius} km</p>
                 )}
                 {notifyState === 'default' && (
                   <button
@@ -874,7 +875,7 @@ export default function App() {
                     }}
                     className="w-full mt-1.5 bg-red-400/10 border border-red-400/30 text-red-300 py-1.5 rounded-lg text-[10px] font-semibold hover:bg-red-400/20 transition"
                   >
-                    🔔 Alert me within {alertRadius} km
+                    Alert me within {alertRadius} km
                   </button>
                 )}
                 {notifyState === 'denied' && (
@@ -886,7 +887,7 @@ export default function App() {
                 onClick={() => setShowEdit(true)}
                 className="w-full mt-2 bg-yellow-400/10 border border-yellow-400/30 text-yellow-400 py-2.5 rounded-xl text-xs font-semibold hover:bg-yellow-400/20 transition flex items-center justify-center gap-2"
               >
-                ✏️ Correct Data
+                <Pencil className="w-3.5 h-3.5" /> Correct Data
               </button>
             </div>
           ) : (
@@ -899,7 +900,7 @@ export default function App() {
       {showEdit && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4 pointer-events-auto">
           <div className="bg-[#0f131d] border border-cyan-400/30 p-5 rounded-2xl w-full max-w-sm shadow-2xl relative">
-            <button onClick={() => setShowEdit(false)} className="absolute top-4 right-4 text-slate-400 hover:text-white">✕</button>
+            <button onClick={() => setShowEdit(false)} className="absolute top-4 right-4 text-slate-400 hover:text-white"><X className="w-4 h-4" /></button>
             <h2 className="text-lg font-bold text-white mb-1">Manual Override</h2>
             <p className="text-xs text-cyan-400 mb-5">{weatherData?.location}</p>
             
