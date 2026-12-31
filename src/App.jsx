@@ -524,7 +524,7 @@ function tileLatEdge(z, y) {
 }
 
 // --- থ্রিডি পৃথিবী ও AR পপ-আপ ---
-const Earth = ({ weatherData, targetCoords, onGlobeClick, strikes, placePhoto, localTime, sun }) => {
+const Earth = ({ weatherData, targetCoords, onGlobeClick, strikes, placePhoto, localTime, sun, faceTick }) => {
   const earthRef = useRef();
   const sphereRef = useRef(); 
   const [hidden, setHidden] = useState(false); 
@@ -686,6 +686,15 @@ const Earth = ({ weatherData, targetCoords, onGlobeClick, strikes, placePhoto, l
     );
   }, [sat]);
 
+  // A search (or the first load) turns the globe so the place faces the
+  // camera; the camera itself stays free to drag and zoom.
+  useEffect(() => {
+    const g = earthRef.current;
+    if (!g || !targetCoords || faceTick === 0) return;
+    const P = new THREE.Vector3(...globePoint(targetCoords.lat, targetCoords.lon, 1));
+    g.rotation.y = Math.atan2(-P.x, P.z);
+  }, [faceTick]);
+
   const sunVec = useMemo(() => new THREE.Vector3(...globePoint(sun.lat, sun.lon, 1)), [sun]);
 
   const get3DPosition = globePoint;
@@ -842,6 +851,9 @@ export default function App() {
   const [weatherData, setWeatherData] = useState(null);
   const [placePhoto, setPlacePhoto] = useState(null);
   const [notice, setNotice] = useState(null);
+  // Bumped whenever the globe should turn to face the new place (a search, a
+  // saved city, the first load). A click on the globe does not bump it.
+  const [faceTick, setFaceTick] = useState(0);
   // Point tracker: the last steps of every click / search, so a stuck pin can
   // be traced (which point was clicked, what name it got, what the API said).
   const [tracker, setTracker] = useState([]);
@@ -902,7 +914,7 @@ export default function App() {
     }
   };
 
-  const fetchWeather = async (city = '', lat = null, lon = null) => {
+  const fetchWeather = async (city = '', lat = null, lon = null, face = true) => {
     setLoading(true);
     const t0 = performance.now();
     track('point', lat !== null && lon !== null
@@ -958,8 +970,12 @@ export default function App() {
       // the old pin is dropped rather than left on another city.
       const pinLat = lat !== null ? lat : data.lat;
       const pinLon = lon !== null ? lon : data.lon;
-      if (pinLat != null && pinLon != null) setTargetCoords({ lat: pinLat, lon: pinLon });
-      else setTargetCoords(null);
+      if (pinLat != null && pinLon != null) {
+        setTargetCoords({ lat: pinLat, lon: pinLon });
+        if (face) setFaceTick((t) => t + 1);
+      } else {
+        setTargetCoords(null);
+      }
       
     } catch (err) {
       track('error', `request failed: ${err.message || err}`);
@@ -982,7 +998,7 @@ export default function App() {
 
   const handleGlobeClick = (lat, lon) => {
     setSearchCity(''); 
-    fetchWeather('', lat, lon);
+    fetchWeather('', lat, lon, false);
   };
 
   const toggleSaveLocation = (specificLoc = null) => {
@@ -1491,7 +1507,7 @@ export default function App() {
         <color attach="background" args={['#1b1f26']} />
         <ambientLight intensity={0.2} />
         <Stars radius={100} depth={50} count={500} factor={4} saturation={0} fade speed={1} />
-        <Earth weatherData={weatherData} targetCoords={targetCoords} onGlobeClick={handleGlobeClick} strikes={lightning.recent} placePhoto={placePhoto} localTime={localTime} sun={sunPos} />
+        <Earth weatherData={weatherData} targetCoords={targetCoords} onGlobeClick={handleGlobeClick} strikes={lightning.recent} placePhoto={placePhoto} localTime={localTime} sun={sunPos} faceTick={faceTick} />
         <SpaceDust />
         <SkyHDRI />
         <Bloom />
