@@ -125,6 +125,119 @@ function StrikeDots({ strikes }) {
   );
 }
 
+// A soft radial glow, drawn once and shared by every spark.
+let sparkTex = null;
+function sparkTexture() {
+  if (sparkTex) return sparkTex;
+  const c = document.createElement('canvas');
+  c.width = c.height = 128;
+  const ctx = c.getContext('2d');
+  const g = ctx.createRadialGradient(64, 64, 0, 64, 64, 64);
+  g.addColorStop(0, 'rgba(255,255,255,1)');
+  g.addColorStop(0.2, 'rgba(190,230,255,0.9)');
+  g.addColorStop(0.5, 'rgba(120,200,255,0.35)');
+  g.addColorStop(1, 'rgba(80,160,255,0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 128, 128);
+  sparkTex = new THREE.CanvasTexture(c);
+  sparkTex.colorSpace = THREE.SRGBColorSpace;
+  return sparkTex;
+}
+
+// One lightning strike: a bright flash that grows and fades, with a few sparks
+// thrown out of it. Lives about a second.
+function Spark({ lat, lon, onDone }) {
+  const tex = sparkTexture();
+  const core = useRef();
+  const cloud = useRef();
+  const age = useRef(0);
+  const base = useMemo(() => new THREE.Vector3(...globePoint(lat, lon, 1.03)), [lat, lon]);
+  const dirs = useMemo(
+    () =>
+      Array.from({ length: 14 }, () => {
+        const v = new THREE.Vector3(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5);
+        if (v.lengthSq() < 1e-4) v.set(1, 0, 0);
+        return v.normalize().multiplyScalar(0.5 + Math.random() * 0.9);
+      }),
+    []
+  );
+  const positions = useMemo(() => new Float32Array(dirs.length * 3), [dirs]);
+
+  useFrame((s, dt) => {
+    age.current += dt;
+    const k = Math.min(1, age.current / 1.2);
+    if (core.current) {
+      const sc = 0.06 + k * 0.42;
+      core.current.scale.set(sc, sc, 1);
+      core.current.material.opacity = Math.pow(1 - k, 2);
+    }
+    if (cloud.current) {
+      dirs.forEach((d, i) => {
+        const r = k * 0.16;
+        positions[i * 3] = base.x + d.x * r;
+        positions[i * 3 + 1] = base.y + d.y * r;
+        positions[i * 3 + 2] = base.z + d.z * r;
+      });
+      cloud.current.geometry.attributes.position.needsUpdate = true;
+      cloud.current.material.opacity = Math.pow(1 - k, 1.5);
+    }
+    if (k >= 1) onDone();
+  });
+
+  return (
+    <group>
+      <sprite ref={core} position={base}>
+        <spriteMaterial map={tex} transparent depthWrite={false} blending={THREE.AdditiveBlending} toneMapped={false} />
+      </sprite>
+      <points ref={cloud}>
+        <bufferGeometry>
+          <bufferAttribute attach="attributes-position" args={[positions, 3]} />
+        </bufferGeometry>
+        <pointsMaterial map={tex} size={0.03} transparent depthWrite={false} blending={THREE.AdditiveBlending} toneMapped={false} color="#dff1ff" />
+      </points>
+    </group>
+  );
+}
+
+// Watches the incoming strikes and starts a spark for every new one.
+function StrikeSparks({ strikes }) {
+  const seen = useRef(new Set());
+  const primed = useRef(false);
+  const [sparks, setSparks] = useState([]);
+
+  useEffect(() => {
+    if (!Array.isArray(strikes) || strikes.length === 0) return;
+    const fresh = [];
+    for (const s of strikes) {
+      const key = `${s.time}|${s.lat.toFixed(2)}|${s.lon.toFixed(2)}`;
+      if (seen.current.has(key)) continue;
+      seen.current.add(key);
+      if (primed.current) fresh.push(s);
+    }
+    primed.current = true;
+    if (seen.current.size > 400) seen.current = new Set();
+    if (fresh.length) {
+      setSparks((prev) => [
+        ...prev.slice(-6),
+        ...fresh.slice(-4).map((s, i) => ({ id: `${s.time}-${i}-${Math.random()}`, lat: s.lat, lon: s.lon })),
+      ]);
+    }
+  }, [strikes]);
+
+  return (
+    <>
+      {sparks.map((f) => (
+        <Spark
+          key={f.id}
+          lat={f.lat}
+          lon={f.lon}
+          onDone={() => setSparks((prev) => prev.filter((x) => x.id !== f.id))}
+        />
+      ))}
+    </>
+  );
+}
+
 // Colour grade: the last touch after the tone map - a little saturation, a
 // little contrast, and a soft vignette that pulls the eye to the globe.
 const GradeShader = {
@@ -410,6 +523,7 @@ const Earth = ({ weatherData, targetCoords, onGlobeClick, strikes }) => {
       <Atmosphere />
 
       <StrikeDots strikes={strikes} />
+      <StrikeSparks strikes={strikes} />
       
       {targetCoords && weatherData && (
         <Html 
