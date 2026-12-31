@@ -712,8 +712,12 @@ const Earth = ({ weatherData, targetCoords, onGlobeClick, strikes, placePhoto, l
     const to = Math.atan2(-P.x, P.z);
     let delta = to - g.rotation.y;
     delta = Math.atan2(Math.sin(delta), Math.cos(delta));
-    // a little tilt toward the city's latitude: 60% of the way to centring it
-    const tilt = ((targetCoords.lat * Math.PI) / 180) * 0.6;
+    // tilt toward the city's latitude, but leave it a few degrees above the
+    // middle: at 60% of the way a city at 56°N sat at the top edge of the
+    // screen and its label was cut off.
+    const latRad = (targetCoords.lat * Math.PI) / 180;
+    const keep = (6 * Math.PI) / 180;
+    const tilt = latRad - Math.max(-keep, Math.min(keep, latRad));
     turnRef.current = {
       fromY: g.rotation.y,
       toY: g.rotation.y + delta,
