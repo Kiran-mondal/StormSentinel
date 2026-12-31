@@ -756,9 +756,13 @@ export default function App() {
       const res = await fetch(url);
       let data = await res.json();
 
-      // The city lookup found nothing: say so briefly and keep the old view.
+      // The city lookup found nothing: say so briefly, offer the closest real
+      // city the API could find, and keep the old view.
       if (data.error) {
-        setNotice(`City not found: ${finalCity || 'unknown'}`);
+        setNotice({
+          text: `City not found: ${finalCity || 'unknown'}`,
+          suggest: data.suggestion || null,
+        });
         setLoading(false);
         return;
       }
@@ -1043,8 +1047,16 @@ export default function App() {
 
       {/* City-not-found notice */}
       {notice && (
-        <div className="absolute top-24 md:top-20 left-1/2 -translate-x-1/2 z-30 bg-amber-400/15 border border-amber-400/50 backdrop-blur-md px-4 py-2 rounded-xl shadow-lg pointer-events-none">
-          <p className="text-amber-200 text-xs font-semibold">{notice}</p>
+        <div className="absolute top-24 md:top-20 left-1/2 -translate-x-1/2 z-30 bg-amber-400/15 border border-amber-400/50 backdrop-blur-md px-4 py-2 rounded-xl shadow-lg pointer-events-auto flex items-center gap-2">
+          <p className="text-amber-200 text-xs font-semibold">{notice.text}</p>
+          {notice.suggest && (
+            <button
+              onClick={() => { setNotice(null); fetchWeather(notice.suggest); }}
+              className="text-xs font-semibold text-cyan-300 underline underline-offset-2 hover:text-cyan-200"
+            >
+              Did you mean {notice.suggest}?
+            </button>
+          )}
         </div>
       )}
 

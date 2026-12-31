@@ -1,5 +1,6 @@
 import requests
 import re
+import difflib
 
 def sanitize_city(city_name):
     if not city_name:
@@ -7,6 +8,36 @@ def sanitize_city(city_name):
     # শুধু অক্ষর, সংখ্যা, স্পেস, কমা এবং ড্যাশ অনুমোদিত (ইনজেকশন প্রতিরোধে)
     cleaned = re.sub(r'[^a-zA-Z0-9\s,\-\.]', '', str(city_name))
     return cleaned.strip()[:50]
+
+
+GEO_URL = "https://geocoding-api.open-meteo.com/v1/search"
+
+
+def suggest_city(name):
+    """The closest real city name the geocoder knows, or None.
+
+    The geocoder has no fuzzy search, so ask it for a few names that start
+    like the query and pick the closest one by edit distance.
+    """
+    try:
+        candidates = []
+        for n in (4, 3, 2):
+            prefix = name[:n]
+            if len(prefix) < 2:
+                continue
+            res = requests.get(GEO_URL, params={"name": prefix, "count": 20}, timeout=5).json()
+            for item in (res.get("results") or []) if isinstance(res, dict) else []:
+                c = item.get("name")
+                if c:
+                    candidates.append(c)
+            if candidates:
+                break
+        if not candidates:
+            return None
+        match = difflib.get_close_matches(name, candidates, n=1, cutoff=0.4)
+        return match[0] if match else None
+    except Exception:
+        return None
 
 def get_real_storm_data(city=None, lat=None, lon=None):
     try:
@@ -32,7 +63,7 @@ def get_real_storm_data(city=None, lat=None, lon=None):
                 lon = max(-180.0, min(180.0, float(lon)))
                 location_name = clean_city
             else:
-                return {"error": "City not found"}
+                return {"error": "City not found", "suggestion": suggest_city(clean_city)}
         elif lat is not None and lon is not None:
             # SECURITY FIX: Ensure lat and lon are valid floats within geographical bounds
             lat = max(-90.0, min(90.0, float(lat)))
