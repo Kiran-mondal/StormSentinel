@@ -694,6 +694,7 @@ export default function App() {
   const [searchCity, setSearchCity] = useState('');
   const [weatherData, setWeatherData] = useState(null);
   const [placePhoto, setPlacePhoto] = useState(null);
+  const [notice, setNotice] = useState(null);
   const [localTime, setLocalTime] = useState('');
   const [sunPos, setSunPos] = useState(() => subsolarPoint());
   useEffect(() => {
@@ -754,7 +755,15 @@ export default function App() {
       
       const res = await fetch(url);
       let data = await res.json();
-      
+
+      // The city lookup found nothing: say so briefly and keep the old view.
+      if (data.error) {
+        setNotice(`City not found: ${finalCity || 'unknown'}`);
+        setLoading(false);
+        return;
+      }
+      setNotice(null);
+
       // API Error বা 0°C চেক করে রিয়েলিস্টিক ফলব্যাক ডেটা দেওয়া
       if (data.error || data.status === "API Error" || data.status?.includes("Error")) {
         data = {
@@ -992,6 +1001,12 @@ export default function App() {
     return () => clearInterval(id);
   }, [weatherData]);
 
+  useEffect(() => {
+    if (!notice) return;
+    const t = setTimeout(() => setNotice(null), 3500);
+    return () => clearTimeout(t);
+  }, [notice]);
+
   const isCurrentlySaved = savedLocations.some(s => s.name === weatherData?.location);
 
   return (
@@ -1025,6 +1040,13 @@ export default function App() {
           </button>
         </div>
       </div>
+
+      {/* City-not-found notice */}
+      {notice && (
+        <div className="absolute top-24 md:top-20 left-1/2 -translate-x-1/2 z-30 bg-amber-400/15 border border-amber-400/50 backdrop-blur-md px-4 py-2 rounded-xl shadow-lg pointer-events-none">
+          <p className="text-amber-200 text-xs font-semibold">{notice}</p>
+        </div>
+      )}
 
       {/* Lightning alert banner */}
       <div
