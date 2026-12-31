@@ -34,6 +34,9 @@ def suggest_city(name):
                 break
         if not candidates:
             return []
+        # the geocoder lists many places with the same name (London UK, London
+        # Canada ...), so drop repeats before picking the closest two
+        candidates = list(dict.fromkeys(candidates))
         return difflib.get_close_matches(name, candidates, n=2, cutoff=0.4)
     except Exception:
         return []
