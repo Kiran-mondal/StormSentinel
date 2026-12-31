@@ -770,7 +770,13 @@ export default function App() {
 
       if (lat !== null && lon !== null) data.location = finalCity;
       setWeatherData(data);
-      if (!targetCoords && data.lat) setTargetCoords({lat: data.lat, lon: data.lon});
+      // The pin always sits on the place just fetched: a name search moves it
+      // to the city the API geocoded, and if there are no coordinates at all
+      // the old pin is dropped rather than left on another city.
+      const pinLat = lat !== null ? lat : data.lat;
+      const pinLon = lon !== null ? lon : data.lon;
+      if (pinLat != null && pinLon != null) setTargetCoords({ lat: pinLat, lon: pinLon });
+      else setTargetCoords(null);
       
     } catch (err) {
       console.error("API Error:", err);
