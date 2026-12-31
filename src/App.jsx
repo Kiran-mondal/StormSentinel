@@ -11,10 +11,12 @@ import { RGBELoader } from 'three/examples/jsm/loaders/RGBELoader.js';
 import { connectLightning, distanceKm, bearingDeg, compass } from './lightning';
 import { Zap, Pin, MapPin, Pencil, X } from 'lucide-react';
 
-// The globe turns like the real Earth, at real time: one sidereal day per full
-// turn (86,164 s), no time lapse.
+// The globe turns like the real Earth (one sidereal day per full turn, 86,164 s),
+// with a small time lapse of 20x so the motion is just visible: about 72
+// minutes for a full turn.
 const EARTH_DAY_SECONDS = 86164;
-const SPIN_RATE = (Math.PI * 2) / EARTH_DAY_SECONDS;
+const TIME_LAPSE = 20;
+const SPIN_RATE = (Math.PI * 2) / (EARTH_DAY_SECONDS / TIME_LAPSE);
 
 // A strike inside this radius triggers an alert (browser notification + red banner).
 const ALERT_RADIUS_MIN = 5;
