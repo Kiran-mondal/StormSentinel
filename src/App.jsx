@@ -502,6 +502,27 @@ function sunTexture() {
   return sunTex;
 }
 
+// --- satellite tiles (ESRI World Imagery) for the close-up view ---
+const TILE_URL = (z, x, y) =>
+  `https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/${z}/${y}/${x}`;
+
+// lat/lon -> the tile that holds it at zoom z
+function tileFromLatLon(lat, lon, z) {
+  const n = 2 ** z;
+  const latRad = (lat * Math.PI) / 180;
+  const x = Math.floor(((lon + 180) / 360) * n);
+  const y = Math.floor(
+    ((1 - Math.log(Math.tan(latRad) + 1 / Math.cos(latRad)) / Math.PI) / 2) * n,
+  );
+  return { x: Math.min(n - 1, Math.max(0, x)), y: Math.min(n - 1, Math.max(0, y)) };
+}
+
+// latitude of the top edge of tile row y (Web Mercator)
+function tileLatEdge(z, y) {
+  const n = 2 ** z;
+  return (Math.atan(Math.sinh(Math.PI * (1 - (2 * y) / n))) * 180) / Math.PI;
+}
+
 // --- থ্রিডি পৃথিবী ও AR পপ-আপ ---
 const Earth = ({ weatherData, targetCoords, onGlobeClick, strikes, placePhoto, localTime, sun }) => {
   const earthRef = useRef();
@@ -568,14 +589,102 @@ const Earth = ({ weatherData, targetCoords, onGlobeClick, strikes, placePhoto, l
     if (!g) return;
     g.rotation.y += dt * SPIN_RATE;
 
-    const near = camera.position.length() < 1.9;
+    const d = camera.position.length();
+    const near = d < 1.9;
     if (near !== detailRef.current) {
       detailRef.current = near;
       setDetail(near);
+      if (!near) {
+        satKey.current = '';
+        setSat(null);
+      }
+    }
+    if (near && !satLoading.current) {
+      // the point on the globe the camera is looking at, in the globe's own
+      // (rotating) frame
+      const a = g.rotation.y;
+      const wx = camera.position.x;
+      const wz = camera.position.z;
+      const lx = wx * Math.cos(a) - wz * Math.sin(a);
+      const lz = wx * Math.sin(a) + wz * Math.cos(a);
+      const v = new THREE.Vector3(lx, camera.position.y, lz).normalize();
+      const lat = 90 - (Math.acos(v.y) * 180) / Math.PI;
+      let lon = (Math.atan2(v.z, -v.x) * 180) / Math.PI - 180;
+      while (lon < -180) lon += 360;
+      while (lon > 180) lon -= 360;
+      loadTiles(lat, lon, d < 1.3 ? 6 : d < 1.55 ? 5 : 4);
     }
   });
 
   const mapNow = detail && hiMap ? hiMap : colorMap;
+
+  // Satellite tile block for the place the camera is looking at. Three by
+  // three tiles, drawn into one canvas and laid on a spherical patch just
+  // above the globe.
+  const [sat, setSat] = useState(null);
+  const satKey = useRef('');
+  const satLoading = useRef(false);
+
+  const loadTiles = (lat, lon, z) => {
+    const { x: tx, y: ty } = tileFromLatLon(lat, lon, z);
+    const n = 2 ** z;
+    const N = 5; // 5x5 tiles: comfortably wider than the view at that distance
+    const x0 = tx - 2;
+    const y0 = ty - 2;
+    const key = `${z}/${x0}/${y0}`;
+    if (satKey.current === key || satLoading.current) return;
+    satKey.current = key;
+    satLoading.current = true;
+    const SIZE = 256;
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = SIZE * N;
+    const ctx = canvas.getContext('2d');
+    const jobs = [];
+    for (let dy = 0; dy < N; dy++) {
+      for (let dx = 0; dx < N; dx++) {
+        const y = y0 + dy;
+        if (y < 0 || y >= n) continue;
+        const x = (((x0 + dx) % n) + n) % n;
+        jobs.push(
+          new Promise((res) => {
+            const img = new Image();
+            img.crossOrigin = 'anonymous';
+            img.onload = () => {
+              ctx.drawImage(img, dx * SIZE, dy * SIZE, SIZE, SIZE);
+              res();
+            };
+            img.onerror = () => res();
+            img.src = TILE_URL(z, x, y);
+          }),
+        );
+      }
+    }
+    Promise.all(jobs).then(() => {
+      satLoading.current = false;
+      const tex = new THREE.CanvasTexture(canvas);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      tex.anisotropy = 8;
+      setSat({ tex, z, x0, y0 });
+    });
+  };
+
+  const satGeo = useMemo(() => {
+    if (!sat) return null;
+    const n = 2 ** sat.z;
+    const lonMin = (sat.x0 / n) * 360 - 180;
+    const lonMax = ((sat.x0 + 5) / n) * 360 - 180;
+    const latTop = tileLatEdge(sat.z, sat.y0);
+    const latBot = tileLatEdge(sat.z, sat.y0 + 5);
+    return new THREE.SphereGeometry(
+      1.016,
+      48,
+      48,
+      ((lonMin + 180) * Math.PI) / 180,
+      ((lonMax - lonMin) * Math.PI) / 180,
+      ((90 - latTop) * Math.PI) / 180,
+      ((latTop - latBot) * Math.PI) / 180,
+    );
+  }, [sat]);
 
   const sunVec = useMemo(() => new THREE.Vector3(...globePoint(sun.lat, sun.lon, 1)), [sun]);
 
@@ -667,6 +776,12 @@ const Earth = ({ weatherData, targetCoords, onGlobeClick, strikes, placePhoto, l
       <sprite position={sunVec.clone().multiplyScalar(1.07)} scale={[0.16, 0.16, 1]}>
         <spriteMaterial map={sunTexture()} transparent depthWrite={false} blending={THREE.AdditiveBlending} toneMapped={false} />
       </sprite>
+
+      {sat && detail && satGeo && (
+        <mesh geometry={satGeo}>
+          <meshStandardMaterial map={sat.tex} roughness={0.9} metalness={0} />
+        </mesh>
+      )}
 
       <Atmosphere sun={sunVec} />
 
