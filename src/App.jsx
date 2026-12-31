@@ -691,7 +691,7 @@ const Earth = ({ weatherData, targetCoords, onGlobeClick, strikes, placePhoto, l
       <StrikeDots strikes={strikes} />
       <StrikeSparks strikes={strikes} />
       
-      {targetCoords && weatherData && (
+      {targetCoords && (
         <Html 
           position={get3DPosition(targetCoords.lat, targetCoords.lon)} 
           center 
@@ -712,9 +712,15 @@ const Earth = ({ weatherData, targetCoords, onGlobeClick, strikes, placePhoto, l
               <div className="absolute inset-0 bg-gradient-to-t from-[#0f131d]/95 to-transparent"></div>
               
               <div className="relative z-10 px-1">
-                <p className="text-white font-bold text-sm drop-shadow-lg truncate">{weatherData.location}</p>
-                <p className="text-cyan-400 text-[10px] font-bold drop-shadow-lg mt-0.5">{weatherData.temp}°C • {weatherData.status}</p>
-                {localTime && <p className="text-slate-300 text-[10px] drop-shadow-lg">{localTime} local time</p>}
+                {weatherData ? (
+                  <>
+                    <p className="text-white font-bold text-sm drop-shadow-lg truncate">{weatherData.location}</p>
+                    <p className="text-cyan-400 text-[10px] font-bold drop-shadow-lg mt-0.5">{weatherData.temp}°C • {weatherData.status}</p>
+                    {localTime && <p className="text-slate-300 text-[10px] drop-shadow-lg">{localTime} local time</p>}
+                  </>
+                ) : (
+                  <p className="text-white font-bold text-sm drop-shadow-lg animate-pulse">Loading…</p>
+                )}
                 <p className="text-[9px] drop-shadow-lg mt-0.5 text-cyan-200/80">
                   {copied ? 'Copied' : `${targetCoords.lat.toFixed(3)}, ${targetCoords.lon.toFixed(3)}`}
                 </p>
@@ -786,6 +792,9 @@ export default function App() {
       let finalCity = city;
       if (lat !== null && lon !== null) {
         setTargetCoords({ lat, lon });
+        // drop the previous city's numbers: the pin moves to the new point and
+        // must not show another place's name there while the data loads
+        setWeatherData(null);
         finalCity = await getRealLocationName(lat, lon);
       }
 
