@@ -134,7 +134,11 @@ def get_data():
     live_data = get_real_storm_data(city=city, lat=lat, lon=lon)
     
     if "error" in live_data:
-        return jsonify({"error": live_data["error"]}), 404
+        # carry the closest-city suggestions through to the client
+        payload = {"error": live_data["error"]}
+        if live_data.get("suggestions"):
+            payload["suggestions"] = live_data["suggestions"]
+        return jsonify(payload), 404
         
     loc = live_data.get("location", "Unknown")
     if loc in user_corrections:
