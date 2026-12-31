@@ -785,8 +785,13 @@ const Earth = ({ weatherData, targetCoords, onGlobeClick, strikes, placePhoto, l
     point.normalize();
 
     const lat = 90 - (Math.acos(point.y) * 180) / Math.PI;
-    const lon = (270 + (Math.atan2(point.x, point.z) * 180) / Math.PI) % 360 - 180;
-    
+    // inverse of globePoint(): x = -sin(phi)cos(theta), z = sin(phi)sin(theta)
+    // with theta = lon + 180 — the old formula was 180 degrees out, so a click
+    // on India landed in America and the other way round.
+    let lon = (Math.atan2(point.z, -point.x) * 180) / Math.PI - 180;
+    while (lon < -180) lon += 360;
+    while (lon > 180) lon -= 360;
+
     onGlobeClick(lat, lon);
   };
 
