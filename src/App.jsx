@@ -568,6 +568,8 @@ export default function App() {
   const [ranked, setRanked] = useState(null);
   const [lightning, setLightning] = useState({ status: 'connecting', count: 0, nearest: null, recent: [] });
   const [alert, setAlert] = useState(null);
+  const [flashKey, setFlashKey] = useState(0);
+  const flashRef = useRef(null);
   const [notifyState, setNotifyState] = useState(
     typeof Notification === 'undefined' ? 'unsupported' : Notification.permission
   );
@@ -732,6 +734,10 @@ export default function App() {
             lastAlertRef.current = now;
             const text = `Lightning strike ${Math.round(d)} km ${compass(b)} of you`;
             setAlert({ id: now, text });
+            // full-screen flash, unless the reader asked for less motion
+            if (!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
+              setFlashKey((k) => k + 1);
+            }
             if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
               try { new Notification('StormSentinel', { body: text, tag: 'lightning-strike' }); } catch (e) { /* ignore */ }
             }
@@ -759,6 +765,24 @@ export default function App() {
     const t = setTimeout(() => setAlert(null), 10000);
     return () => clearTimeout(t);
   }, [alert]);
+
+  // Screen flash on an alert: two quick pulses, then out (900 ms).
+  useEffect(() => {
+    if (flashKey === 0) return;
+    const el = flashRef.current;
+    if (!el || !el.animate) return;
+    el.animate(
+      [
+        { opacity: 0 },
+        { opacity: 0.85, offset: 0.08 },
+        { opacity: 0.12, offset: 0.2 },
+        { opacity: 0.55, offset: 0.3 },
+        { opacity: 0.05, offset: 0.48 },
+        { opacity: 0 },
+      ],
+      { duration: 900, easing: 'ease-out' },
+    );
+  }, [flashKey]);
 
   // Danger ranking: when the pinned list opens, ask the API for every saved
   // city in one request and show them stormiest first.
@@ -814,6 +838,15 @@ export default function App() {
       </div>
 
       {/* Lightning alert banner */}
+      <div
+        ref={flashRef}
+        className="pointer-events-none fixed inset-0 z-40"
+        style={{
+          opacity: 0,
+          background:
+            'radial-gradient(circle at 50% 40%, rgba(200,235,255,0.95), rgba(120,190,255,0.35) 45%, rgba(80,150,255,0) 75%)',
+        }}
+      />
       {alert && (
         <div className="absolute top-24 md:top-20 left-1/2 -translate-x-1/2 z-30 bg-red-500/20 border border-red-400/60 backdrop-blur-md px-4 py-2.5 rounded-2xl shadow-[0_0_25px_rgba(248,113,113,0.35)] pointer-events-none text-center">
           <p className="text-red-200 text-sm font-semibold">{alert.text}</p>
