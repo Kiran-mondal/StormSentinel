@@ -442,9 +442,14 @@ const Atmosphere = ({ sun }) => {
     uniform vec3 uSunDir;
     void main() {
       float rim = pow(0.65 - dot(vNormal, vec3(0.0, 0.0, 1.0)), 4.0);
-      float sun = pow(max(dot(vWorld, uSunDir), 0.0), 3.0);
-      vec3 col = mix(vec3(0.18, 0.58, 1.0), vec3(1.0, 0.82, 0.55), sun * 0.7);
-      gl_FragColor = vec4(col, 1.0) * rim * (0.75 + sun * 0.9);
+      float facing = max(dot(vWorld, uSunDir), 0.0);
+      float sun = pow(facing, 3.0);
+      // a wide, soft volume around the lit face (the real sun is far too big
+      // to draw as a small disc at the subsolar point)
+      float halo = pow(facing, 1.4) * pow(max(0.75 - dot(vNormal, vec3(0.0, 0.0, 1.0)), 0.0), 1.6) * 0.55;
+      vec3 col = mix(vec3(0.18, 0.58, 1.0), vec3(1.0, 0.82, 0.55), clamp(sun * 0.7 + halo * 0.8, 0.0, 1.0));
+      float a = rim * (0.75 + sun * 0.9) + halo;
+      gl_FragColor = vec4(col, 1.0) * a;
     }
   `;
   return (
@@ -481,102 +486,6 @@ function subsolarPoint(date = new Date()) {
   const utcHours = date.getUTCHours() + date.getUTCMinutes() / 60;
   const lon = -15 * (utcHours - 12);
   return { lat, lon };
-}
-
-// A warm sun disc, drawn once.
-let sunTex = null;
-function sunTexture() {
-  if (sunTex) return sunTex;
-  const c = document.createElement('canvas');
-  c.width = c.height = 128;
-  const ctx = c.getContext('2d');
-  const g = ctx.createRadialGradient(64, 64, 0, 64, 64, 64);
-  g.addColorStop(0, 'rgba(255,255,255,1)');
-  g.addColorStop(0.18, 'rgba(255,236,170,0.95)');
-  g.addColorStop(0.45, 'rgba(255,190,90,0.35)');
-  g.addColorStop(1, 'rgba(255,150,60,0)');
-  ctx.fillStyle = g;
-  ctx.fillRect(0, 0, 128, 128);
-  sunTex = new THREE.CanvasTexture(c);
-  sunTex.colorSpace = THREE.SRGBColorSpace;
-  return sunTex;
-}
-
-// --- satellite tiles (ESRI World Imagery) for the close-up view ---
-const TILE_URL = (z, x, y) =>
-  `https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/${z}/${y}/${x}`;
-
-// lat/lon -> the tile that holds it at zoom z
-function tileFromLatLon(lat, lon, z) {
-  const n = 2 ** z;
-  const latRad = (lat * Math.PI) / 180;
-  const x = Math.floor(((lon + 180) / 360) * n);
-  const y = Math.floor(
-    ((1 - Math.log(Math.tan(latRad) + 1 / Math.cos(latRad)) / Math.PI) / 2) * n,
-  );
-  return { x: Math.min(n - 1, Math.max(0, x)), y: Math.min(n - 1, Math.max(0, y)) };
-}
-
-// latitude of the top edge of tile row y (Web Mercator)
-function tileLatEdge(z, y) {
-  const n = 2 ** z;
-  return (Math.atan(Math.sinh(Math.PI * (1 - (2 * y) / n))) * 180) / Math.PI;
-}
-
-// Average colour of a rectangle of an image (fractions 0..1), or null.
-function avgColorRect(img, u0, v0, u1, v1) {
-  try {
-    const c = document.createElement('canvas');
-    c.width = c.height = 16;
-    const x = c.getContext('2d');
-    const sx = Math.max(0, Math.min(1, u0)) * img.width;
-    const sy = Math.max(0, Math.min(1, v0)) * img.height;
-    const sw = Math.max(1, (Math.min(1, u1) - Math.max(0, u0)) * img.width);
-    const sh = Math.max(1, (Math.min(1, v1) - Math.max(0, v0)) * img.height);
-    x.drawImage(img, sx, sy, sw, sh, 0, 0, 16, 16);
-    const d = x.getImageData(0, 0, 16, 16).data;
-    let r = 0, g = 0, b = 0;
-    for (let i = 0; i < d.length; i += 4) { r += d[i]; g += d[i + 1]; b += d[i + 2]; }
-    const n = d.length / 4;
-    return [r / n, g / n, b / n];
-  } catch (e) {
-    return null;
-  }
-}
-
-// A normal map from a square canvas, using its brightness as height — gives
-// the satellite patch the same rough, rocky surface as the rest of the globe.
-function normalFromCanvas(source, strength = 1.6) {
-  const S = 512;
-  const c = document.createElement('canvas');
-  c.width = c.height = S;
-  const x = c.getContext('2d');
-  x.drawImage(source, 0, 0, S, S);
-  const src = x.getImageData(0, 0, S, S);
-  const h = new Float32Array(S * S);
-  for (let i = 0, p = 0; i < src.data.length; i += 4, p++) {
-    h[p] = (0.299 * src.data[i] + 0.587 * src.data[i + 1] + 0.114 * src.data[i + 2]) / 255;
-  }
-  const out = x.createImageData(S, S);
-  for (let y = 0; y < S; y++) {
-    for (let xx = 0; xx < S; xx++) {
-      const xl = Math.max(0, xx - 1), xr = Math.min(S - 1, xx + 1);
-      const yu = Math.max(0, y - 1), yd = Math.min(S - 1, y + 1);
-      const dx = (h[y * S + xr] - h[y * S + xl]) * strength;
-      const dy = (h[yd * S + xx] - h[yu * S + xx]) * strength;
-      const nx = -dx, ny = -dy;
-      const len = Math.hypot(nx, ny, 1) || 1;
-      const i = (y * S + xx) * 4;
-      out.data[i] = (nx / len * 0.5 + 0.5) * 255;
-      out.data[i + 1] = (ny / len * 0.5 + 0.5) * 255;
-      out.data[i + 2] = (1 / len * 0.5 + 0.5) * 255;
-      out.data[i + 3] = 255;
-    }
-  }
-  x.putImageData(out, 0, 0);
-  const map = new THREE.CanvasTexture(c);
-  map.colorSpace = THREE.NoColorSpace;
-  return map;
 }
 
 // --- থ্রিডি পৃথিবী ও AR পপ-আপ ---
@@ -912,11 +821,6 @@ const Earth = ({ weatherData, targetCoords, onGlobeClick, strikes, placePhoto, l
           `}
         />
       </mesh>
-
-      {/* the sun itself, a glowing disc at the subsolar point */}
-      <sprite position={sunVec.clone().multiplyScalar(1.07)} scale={[0.16, 0.16, 1]}>
-        <spriteMaterial map={sunTexture()} transparent depthWrite={false} blending={THREE.AdditiveBlending} toneMapped={false} />
-      </sprite>
 
       {sat && detail && satGeo && (
         <mesh geometry={satGeo}>
