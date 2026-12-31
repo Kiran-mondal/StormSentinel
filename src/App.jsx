@@ -487,7 +487,7 @@ function sunTexture() {
 }
 
 // --- থ্রিডি পৃথিবী ও AR পপ-আপ ---
-const Earth = ({ weatherData, targetCoords, onGlobeClick, strikes, placePhoto, localTime }) => {
+const Earth = ({ weatherData, targetCoords, onGlobeClick, strikes, placePhoto, localTime, sun }) => {
   const earthRef = useRef();
   const sphereRef = useRef(); 
   const [hidden, setHidden] = useState(false); 
@@ -556,12 +556,6 @@ const Earth = ({ weatherData, targetCoords, onGlobeClick, strikes, placePhoto, l
     }
   });
 
-  // The sun's point on the globe, refreshed every 30 s
-  const [sun, setSun] = useState(() => subsolarPoint());
-  useEffect(() => {
-    const id = setInterval(() => setSun(subsolarPoint()), 30000);
-    return () => clearInterval(id);
-  }, []);
   const sunVec = useMemo(() => new THREE.Vector3(...globePoint(sun.lat, sun.lon, 1)), [sun]);
 
   const get3DPosition = globePoint;
@@ -693,6 +687,12 @@ export default function App() {
   const [weatherData, setWeatherData] = useState(null);
   const [placePhoto, setPlacePhoto] = useState(null);
   const [localTime, setLocalTime] = useState('');
+  const [sunPos, setSunPos] = useState(() => subsolarPoint());
+  useEffect(() => {
+    const id = setInterval(() => setSunPos(subsolarPoint()), 30000);
+    return () => clearInterval(id);
+  }, []);
+  const sunLabel = `${Math.abs(sunPos.lat).toFixed(1)}°${sunPos.lat >= 0 ? 'N' : 'S'}, ${Math.abs(sunPos.lon).toFixed(1)}°${sunPos.lon >= 0 ? 'E' : 'W'}`;
   const [targetCoords, setTargetCoords] = useState(null);
   const [loading, setLoading] = useState(false);
   
@@ -1123,6 +1123,10 @@ export default function App() {
                     {weatherData.status}
                   </p>
                 </div>
+                <div className="bg-white/5 border border-white/5 p-2.5 rounded-xl col-span-2">
+                  <p className="text-[9px] uppercase tracking-widest text-slate-400">Sun overhead</p>
+                  <p className="text-white text-sm mt-1">{sunLabel}</p>
+                </div>
               </div>
 
               {Array.isArray(weatherData.trend) && weatherData.trend.length > 1 && (
@@ -1255,7 +1259,7 @@ export default function App() {
         <color attach="background" args={['#1b1f26']} />
         <ambientLight intensity={0.2} />
         <Stars radius={100} depth={50} count={500} factor={4} saturation={0} fade speed={1} />
-        <Earth weatherData={weatherData} targetCoords={targetCoords} onGlobeClick={handleGlobeClick} strikes={lightning.recent} placePhoto={placePhoto} localTime={localTime} />
+        <Earth weatherData={weatherData} targetCoords={targetCoords} onGlobeClick={handleGlobeClick} strikes={lightning.recent} placePhoto={placePhoto} localTime={localTime} sun={sunPos} />
         <SpaceDust />
         <SkyHDRI />
         <Bloom />
