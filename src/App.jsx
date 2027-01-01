@@ -519,7 +519,7 @@ const Earth = ({ weatherData, targetCoords, onGlobeClick, strikes, placePhoto, l
   const sphereRef = useRef(); 
   const [hidden, setHidden] = useState(false); 
   const [copied, setCopied] = useState(false);
-  const { camera, gl } = useThree();
+  const { camera, gl, controls } = useThree();
 
   // Tap the pin label to copy the place name with its coordinate pair.
   const copyCoords = () => {
@@ -584,9 +584,38 @@ const Earth = ({ weatherData, targetCoords, onGlobeClick, strikes, placePhoto, l
       const k = turn.t * turn.t * (3 - 2 * turn.t);
       g.rotation.y = turn.fromY + (turn.toY - turn.fromY) * k;
       g.rotation.x = turn.fromX + (turn.toX - turn.fromX) * k;
-      if (turn.t >= 1) turnRef.current = null;
+      if (turn.t >= 1) {
+        turnRef.current = null;
+        spinRef.current = { angle: g.rotation.y, time: Date.now() };
+      }
     } else {
-      g.rotation.y += dt * SPIN_RATE;
+      const sp = spinRef.current;
+      g.rotation.y = sp.angle + ((Date.now() - sp.time) / 1000) * SPIN_RATE;
+    }
+
+    // ease the camera back to the front after a drag
+    const home = homeRef.current.t;
+    if (home && controls) {
+      home.t = Math.min(1, home.t + dt / 1.0);
+      const hk = home.t * home.t * (3 - 2 * home.t);
+      camera.position.lerpVectors(home.fromPos, home.toPos, hk);
+      controls.target.lerpVectors(home.fromTarget, new THREE.Vector3(0, 0, 0), hk);
+      controls.update();
+      if (home.t >= 1) homeRef.current.t = null;
+    }
+
+    // the pin label goes behind the header once it rises into its area
+    if (targetCoords) {
+      const p = new THREE.Vector3(...globePoint(targetCoords.lat, targetCoords.lon, 1.05));
+      p.applyMatrix4(g.matrixWorld);
+      p.project(camera);
+      const sy = (1 - p.y) * 0.5 * window.innerHeight;
+      const headerBottom = window.innerWidth < 768 ? 150 : 80;
+      const behind = sy - 140 < headerBottom;
+      if (behind !== behindRef.current) {
+        behindRef.current = behind;
+        setBehindHeader(behind);
+      }
     }
 
     const d = camera.position.length();
@@ -738,6 +767,44 @@ const Earth = ({ weatherData, targetCoords, onGlobeClick, strikes, placePhoto, l
   // A search (or the first load) turns the globe so the place faces the
   // camera; the camera itself stays free to drag and zoom. The turn is eased
   // over about 1.2 s and takes the short way round.
+  const [behindHeader, setBehindHeader] = useState(false);
+  const behindRef = useRef(false);
+
+  // The spin follows the real clock, not a frame counter: the angle is worked
+  // out from Date.now(), so after the tab sleeps the globe jumps to where it
+  // should be right now.
+  const spinRef = useRef({ angle: 0, time: Date.now() });
+
+  // After a drag, the view eases back to the front (the zoom is kept).
+  const homeRef = useRef({ timer: null, t: null });
+  useEffect(() => {
+    if (!controls) return;
+    const cancel = () => {
+      if (homeRef.current.timer) { clearTimeout(homeRef.current.timer); homeRef.current.timer = null; }
+      homeRef.current.t = null;
+    };
+    const onStart = () => cancel();
+    const onEnd = () => {
+      if (homeRef.current.timer) clearTimeout(homeRef.current.timer);
+      homeRef.current.timer = setTimeout(() => {
+        const dist = Math.max(1.15, camera.position.length());
+        homeRef.current.t = {
+          t: 0,
+          fromPos: camera.position.clone(),
+          toPos: new THREE.Vector3(0, 0, dist),
+          fromTarget: controls.target.clone(),
+        };
+      }, 2500);
+    };
+    controls.addEventListener('start', onStart);
+    controls.addEventListener('end', onEnd);
+    return () => {
+      controls.removeEventListener('start', onStart);
+      controls.removeEventListener('end', onEnd);
+      if (homeRef.current.timer) clearTimeout(homeRef.current.timer);
+    };
+  }, [controls, camera]);
+
   const turnRef = useRef(null);
   useEffect(() => {
     const g = earthRef.current;
@@ -873,7 +940,7 @@ const Earth = ({ weatherData, targetCoords, onGlobeClick, strikes, placePhoto, l
         <Html 
           position={get3DPosition(targetCoords.lat, targetCoords.lon)} 
           center 
-          style={{ pointerEvents: 'none' }}
+          style={{ pointerEvents: 'none', zIndex: behindHeader ? 5 : 30 }}
           occlude={[sphereRef]} 
           onOcclude={setHidden} 
         >
