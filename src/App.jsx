@@ -611,7 +611,13 @@ const Earth = ({ weatherData, targetCoords, onGlobeClick, strikes, placePhoto, l
       p.project(camera);
       const sy = (1 - p.y) * 0.5 * window.innerHeight;
       const headerBottom = window.innerWidth < 768 ? 150 : 80;
-      const behind = sy - 140 < headerBottom;
+      const topEdge = sy - 140;
+      // fade to nothing over the 60 px before the header, then drop behind it
+      const fade = Math.max(0, Math.min(1, (topEdge - headerBottom) / 60));
+      if (labelRef.current) {
+        labelRef.current.style.opacity = hiddenRef.current ? '0' : String(fade);
+      }
+      const behind = topEdge < headerBottom;
       if (behind !== behindRef.current) {
         behindRef.current = behind;
         setBehindHeader(behind);
@@ -769,6 +775,9 @@ const Earth = ({ weatherData, targetCoords, onGlobeClick, strikes, placePhoto, l
   // over about 1.2 s and takes the short way round.
   const [behindHeader, setBehindHeader] = useState(false);
   const behindRef = useRef(false);
+  const labelRef = useRef(null);
+  const hiddenRef = useRef(false);
+  useEffect(() => { hiddenRef.current = hidden; }, [hidden]);
 
   // The spin follows the real clock, not a frame counter: the angle is worked
   // out from Date.now(), so after the tab sleeps the globe jumps to where it
@@ -945,7 +954,7 @@ const Earth = ({ weatherData, targetCoords, onGlobeClick, strikes, placePhoto, l
           occlude={[sphereRef]} 
           onOcclude={setHidden} 
         >
-          <div className={`pointer-events-none block scale-90 md:scale-100 transform -translate-y-12 transition-opacity duration-300 ${hidden ? 'opacity-0' : 'opacity-100'}`}>
+          <div ref={labelRef} className="pointer-events-none block scale-90 md:scale-100 transform -translate-y-12">
             <div
               className="pointer-events-none relative w-40 min-h-16 py-1 rounded-xl border border-cyan-400/50 shadow-[0_0_20px_rgba(76,215,246,0.5)] overflow-hidden flex flex-col justify-center text-center"
             >
