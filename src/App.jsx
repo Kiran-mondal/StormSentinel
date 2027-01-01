@@ -940,7 +940,8 @@ const Earth = ({ weatherData, targetCoords, onGlobeClick, strikes, placePhoto, l
         <Html 
           position={get3DPosition(targetCoords.lat, targetCoords.lon)} 
           center 
-          style={{ pointerEvents: 'none', zIndex: behindHeader ? 5 : 30 }}
+          style={{ pointerEvents: 'none' }}
+          zIndexRange={behindHeader ? [4, 0] : [16777271, 0]}
           occlude={[sphereRef]} 
           onOcclude={setHidden} 
         >
