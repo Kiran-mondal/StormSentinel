@@ -1688,14 +1688,14 @@ export default function App() {
           <input 
             type="text" 
             placeholder="Search city or 22.57, 88.36" 
-            className="bg-black/40 border border-white/10 rounded-xl px-4 py-2.5 outline-none focus:border-cyan-400/50 text-sm w-full md:w-64 backdrop-blur-md hidden md:block"
+            className="bg-slate-950/60 border border-white/10 rounded-xl px-4 py-2.5 outline-none focus:border-cyan-400/50 text-sm w-full md:w-64 backdrop-blur-xl hidden md:block"
             value={searchCity}
             onChange={(e) => setSearchCity(e.target.value)}
             onKeyDown={(e) => e.key === 'Enter' && handleSearch(searchCity)}
           />
           <button 
             onClick={() => setShowBookmarks(!showBookmarks)}
-            className={`border px-4 py-2.5 rounded-xl transition text-sm font-medium shrink-0 flex items-center gap-2 ${showBookmarks ? 'bg-cyan-400/20 border-cyan-400/50 text-cyan-400' : 'bg-white/5 border-white/10 text-white hover:bg-white/10'}`}
+            className={`border px-4 py-2.5 rounded-xl transition text-sm font-medium shrink-0 flex items-center gap-2 backdrop-blur-xl ${showBookmarks ? 'bg-cyan-400/20 border-cyan-400/50 text-cyan-400' : 'bg-slate-950/60 border-white/10 text-white hover:bg-slate-950/80'}`}
           >
             <Pin className="w-4 h-4" /> <span className="hidden md:inline">Saved</span> 
             <span className="bg-cyan-400 text-black text-[10px] font-bold px-1.5 rounded-full">{savedLocations.length}</span>
@@ -1792,7 +1792,7 @@ export default function App() {
           <input 
             type="text" 
             placeholder="Search city or 22.57, 88.36" 
-            className="bg-black/40 border border-white/10 rounded-xl px-4 py-2.5 outline-none focus:border-cyan-400/50 text-sm w-full backdrop-blur-md"
+            className="bg-slate-950/60 border border-white/10 rounded-xl px-4 py-2.5 outline-none focus:border-cyan-400/50 text-sm w-full backdrop-blur-xl"
             value={searchCity}
             onChange={(e) => setSearchCity(e.target.value)}
             onKeyDown={(e) => e.key === 'Enter' && handleSearch(searchCity)}
