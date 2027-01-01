@@ -1247,6 +1247,9 @@ export default function App() {
   }, [radarPlaying, radarFrames]);
 
   const [lightning, setLightning] = useState({ status: 'connecting', count: 0, nearest: null, recent: [] });
+  const [lightningPaused, setLightningPaused] = useState(false);
+  const lightningPausedRef = useRef(false);
+  useEffect(() => { lightningPausedRef.current = lightningPaused; }, [lightningPaused]);
   const [alert, setAlert] = useState(null);
   const [flashKey, setFlashKey] = useState(0);
   const flashRef = useRef(null);
@@ -1474,6 +1477,7 @@ export default function App() {
 
     const stop = connectLightning({
       onStrike: (s) => {
+        if (lightningPausedRef.current) return; // paused from the card
         const d = distanceKm(locLat, locLon, s.lat, s.lon);
         if (d > 300) return; // only strikes within 300 km
         const b = bearingDeg(locLat, locLon, s.lat, s.lon);
@@ -1834,9 +1838,19 @@ export default function App() {
               <div className="bg-white/5 border border-white/5 p-2.5 rounded-xl">
                 <div className="flex justify-between items-center">
                   <p className="text-[9px] uppercase tracking-widest text-slate-400">Live lightning · 300 km</p>
-                  <span className={`text-[9px] font-semibold ${lightning.status === 'live' ? 'text-green-400' : 'text-slate-500'}`}>
-                    {lightning.status === 'live' ? 'LIVE' : lightning.status}
-                  </span>
+                  <div className="flex items-center gap-1.5">
+                    <span className={`text-[9px] font-semibold ${lightning.status === 'live' ? 'text-green-400' : 'text-slate-500'}`}>
+                      {lightningPaused ? 'PAUSED' : lightning.status === 'live' ? 'LIVE' : lightning.status}
+                    </span>
+                    <button
+                      onClick={() => setLightningPaused((v) => !v)}
+                      title={lightningPaused ? 'Resume lightning' : 'Pause lightning'}
+                      aria-label={lightningPaused ? 'Resume lightning' : 'Pause lightning'}
+                      className="p-1 rounded-md text-cyan-300 hover:text-cyan-100 hover:bg-white/10 transition"
+                    >
+                      {lightningPaused ? <Play className="w-3.5 h-3.5" /> : <Pause className="w-3.5 h-3.5" />}
+                    </button>
+                  </div>
                 </div>
                 {lightning.nearest ? (
                   <p className="text-white text-sm mt-1">
