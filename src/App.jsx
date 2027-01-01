@@ -1960,9 +1960,11 @@ export default function App() {
 
               <button 
                 onClick={() => setShowEdit(true)}
+                title="Correct Data"
+                aria-label="Correct Data"
                 className="w-full mt-2 bg-yellow-400/10 border border-yellow-400/30 text-yellow-400 py-2.5 rounded-xl text-xs font-semibold hover:bg-yellow-400/20 transition flex items-center justify-center gap-2"
               >
-                <Pencil className="w-3.5 h-3.5" /> Correct Data
+                <Pencil className="w-3.5 h-3.5" />
               </button>
             </div>
           ) : (
