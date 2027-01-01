@@ -513,8 +513,100 @@ function subsolarPoint(date = new Date()) {
   return { lat, lon };
 }
 
+// --- rain radar (RainViewer): the last two hours of rain, as a texture ---
+const RADAR_Z = 2; // 4 x 4 tiles cover the world
+const RADAR_N = 1 << RADAR_Z;
+const RADAR_PX = 256 * RADAR_N;
+
+function mercatorY(latDeg) {
+  const lat = (latDeg * Math.PI) / 180;
+  return (1 - Math.log(Math.tan(lat) + 1 / Math.cos(lat)) / Math.PI) / 2;
+}
+
+// 16 radar tiles -> one Mercator canvas -> reprojected to equirectangular
+function buildRadarTexture(host, path) {
+  return new Promise((resolve) => {
+    const merc = document.createElement('canvas');
+    merc.width = merc.height = RADAR_PX;
+    const mctx = merc.getContext('2d');
+    const jobs = [];
+    for (let y = 0; y < RADAR_N; y++) {
+      for (let x = 0; x < RADAR_N; x++) {
+        jobs.push(
+          new Promise((res) => {
+            const img = new Image();
+            img.crossOrigin = 'anonymous';
+            img.onload = () => { mctx.drawImage(img, x * 256, y * 256, 256, 256); res(); };
+            img.onerror = () => res();
+            img.src = `${host}${path}/256/${RADAR_Z}/${x}/${y}/2/1_1.png`;
+          }),
+        );
+      }
+    }
+    Promise.all(jobs).then(() => {
+      const W = 1024, H = 512;
+      const out = document.createElement('canvas');
+      out.width = W; out.height = H;
+      const ctx = out.getContext('2d');
+      const src = mctx.getImageData(0, 0, RADAR_PX, RADAR_PX);
+      const dst = ctx.createImageData(W, H);
+      for (let j = 0; j < H; j++) {
+        const lat = 90 - (j / (H - 1)) * 180;
+        if (Math.abs(lat) > 85) continue;
+        const my = Math.min(RADAR_PX - 1, Math.max(0, Math.floor(mercatorY(lat) * RADAR_PX)));
+        for (let i = 0; i < W; i++) {
+          const mx = Math.min(RADAR_PX - 1, Math.floor((i / W) * RADAR_PX));
+          const si = (my * RADAR_PX + mx) * 4;
+          const di = (j * W + i) * 4;
+          dst.data[di] = src.data[si];
+          dst.data[di + 1] = src.data[si + 1];
+          dst.data[di + 2] = src.data[si + 2];
+          dst.data[di + 3] = src.data[si + 3];
+        }
+      }
+      ctx.putImageData(dst, 0, 0);
+      const tex = new THREE.CanvasTexture(out);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      resolve(tex);
+    });
+  });
+}
+
+// The radar shell: unlit so rain shows the same at night, above the night
+// shading and the satellite patch.
+function RadarLayer({ host, frames, index }) {
+  const [tex, setTex] = useState(null);
+  const cache = useRef(new Map());
+
+  useEffect(() => {
+    const f = frames[index];
+    if (!f || !host) return;
+    const hit = cache.current.get(f.path);
+    if (hit) { setTex(hit); return; }
+    let alive = true;
+    buildRadarTexture(host, f.path).then((t) => {
+      cache.current.set(f.path, t);
+      if (alive) setTex(t);
+      // warm up the next frame so the loop does not stutter
+      const next = frames[(index + 1) % frames.length];
+      if (next && !cache.current.has(next.path)) {
+        buildRadarTexture(host, next.path).then((nt) => cache.current.set(next.path, nt));
+      }
+    });
+    return () => { alive = false; };
+  }, [host, frames, index]);
+
+  if (!tex) return null;
+  return (
+    <mesh>
+      <sphereGeometry args={[1.02, 96, 96]} />
+      <meshBasicMaterial map={tex} transparent depthWrite={false} opacity={0.9} toneMapped={false} />
+    </mesh>
+  );
+}
+
 // --- থ্রিডি পৃথিবী ও AR পপ-আপ ---
-const Earth = ({ weatherData, targetCoords, onGlobeClick, strikes, placePhoto, localTime, sun, faceTick }) => {
+const Earth = ({ weatherData, targetCoords, onGlobeClick, strikes, placePhoto, localTime, sun, faceTick, radar }) => {
   const earthRef = useRef();
   const sphereRef = useRef(); 
   const [hidden, setHidden] = useState(false); 
@@ -940,6 +1032,10 @@ const Earth = ({ weatherData, targetCoords, onGlobeClick, strikes, placePhoto, l
         </mesh>
       )}
 
+      {radar && radar.frames.length > 0 && (
+        <RadarLayer host={radar.host} frames={radar.frames} index={radar.index} />
+      )}
+
       <Atmosphere sun={sunVec} />
 
       <StrikeDots strikes={strikes} />
@@ -1031,6 +1127,36 @@ export default function App() {
   const [savedLocations, setSavedLocations] = useState([]);
   const [showBookmarks, setShowBookmarks] = useState(false);
   const [ranked, setRanked] = useState(null);
+  const [radarHost, setRadarHost] = useState('');
+  const [radarFrames, setRadarFrames] = useState([]);
+  const [radarIndex, setRadarIndex] = useState(0);
+  const [radarPlaying, setRadarPlaying] = useState(true);
+
+  // RainViewer: the radar frames of the last two hours (about 13 of them).
+  useEffect(() => {
+    let alive = true;
+    fetch('https://api.rainviewer.com/public/weather-maps.json')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (!alive || !d) return;
+        const past = (d.radar && d.radar.past) || [];
+        const frames = past.slice(-13);
+        if (frames.length === 0) return;
+        setRadarHost(d.host || 'https://tilecache.rainviewer.com');
+        setRadarFrames(frames);
+        setRadarIndex(frames.length - 1);
+      })
+      .catch(() => {});
+    return () => { alive = false; };
+  }, []);
+
+  // play the frames one after another
+  useEffect(() => {
+    if (!radarPlaying || radarFrames.length === 0) return;
+    const id = setInterval(() => setRadarIndex((i) => (i + 1) % radarFrames.length), 700);
+    return () => clearInterval(id);
+  }, [radarPlaying, radarFrames]);
+
   const [lightning, setLightning] = useState({ status: 'connecting', count: 0, nearest: null, recent: [] });
   const [alert, setAlert] = useState(null);
   const [flashKey, setFlashKey] = useState(0);
@@ -1578,6 +1704,33 @@ export default function App() {
 
               <div className="bg-white/5 border border-white/5 p-2.5 rounded-xl">
                 <div className="flex justify-between items-center">
+                  <p className="text-[9px] uppercase tracking-widest text-slate-400">Rain radar · last 2 h</p>
+                  <button
+                    onClick={() => setRadarPlaying((v) => !v)}
+                    className="text-[10px] font-semibold text-cyan-300 hover:text-cyan-200"
+                  >
+                    {radarPlaying ? 'Pause' : 'Play'}
+                  </button>
+                </div>
+                <p className="text-white text-sm mt-1">
+                  {radarFrames[radarIndex]
+                    ? new Date(radarFrames[radarIndex].time * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+                    : 'Loading radar…'}
+                </p>
+                {radarFrames.length > 1 && (
+                  <input
+                    type="range"
+                    min={0}
+                    max={radarFrames.length - 1}
+                    value={radarIndex}
+                    onChange={(e) => { setRadarPlaying(false); setRadarIndex(Number(e.target.value)); }}
+                    className="w-full accent-cyan-400 mt-1"
+                  />
+                )}
+              </div>
+
+              <div className="bg-white/5 border border-white/5 p-2.5 rounded-xl">
+                <div className="flex justify-between items-center">
                   <p className="text-[9px] uppercase tracking-widest text-slate-400">Live lightning · 300 km</p>
                   <span className={`text-[9px] font-semibold ${lightning.status === 'live' ? 'text-green-400' : 'text-slate-500'}`}>
                     {lightning.status === 'live' ? 'LIVE' : lightning.status}
@@ -1680,7 +1833,7 @@ export default function App() {
         <color attach="background" args={['#1b1f26']} />
         <ambientLight intensity={0.2} />
         <Stars radius={100} depth={50} count={500} factor={4} saturation={0} fade speed={1} />
-        <Earth weatherData={weatherData} targetCoords={targetCoords} onGlobeClick={handleGlobeClick} strikes={lightning.recent} placePhoto={placePhoto} localTime={localTime} sun={sunPos} faceTick={faceTick} />
+        <Earth weatherData={weatherData} targetCoords={targetCoords} onGlobeClick={handleGlobeClick} strikes={lightning.recent} placePhoto={placePhoto} localTime={localTime} sun={sunPos} faceTick={faceTick} radar={{ host: radarHost, frames: radarFrames, index: radarIndex }} />
         <SpaceDust />
         <SkyHDRI />
         <Bloom />
