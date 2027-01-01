@@ -9,7 +9,7 @@ import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { RGBELoader } from 'three/examples/jsm/loaders/RGBELoader.js';
 import { connectLightning, distanceKm, bearingDeg, compass } from './lightning';
-import { Zap, Pin, MapPin, Pencil, X, Copy, Check } from 'lucide-react';
+import { Zap, Pin, MapPin, Pencil, X, Copy, Check, Play, Pause } from 'lucide-react';
 
 // The globe turns like the real Earth, at real time: one sidereal day per full
 // turn (86,164 s), no time lapse.
@@ -1807,9 +1807,11 @@ export default function App() {
                   <p className="text-[9px] uppercase tracking-widest text-slate-400">Rain radar · last 2 h</p>
                   <button
                     onClick={() => setRadarPlaying((v) => !v)}
-                    className="text-[10px] font-semibold text-cyan-300 hover:text-cyan-200"
+                    title={radarPlaying ? 'Pause radar' : 'Play radar'}
+                    aria-label={radarPlaying ? 'Pause radar' : 'Play radar'}
+                    className="p-1 rounded-md text-cyan-300 hover:text-cyan-100 hover:bg-white/10 transition"
                   >
-                    {radarPlaying ? 'Pause' : 'Play'}
+                    {radarPlaying ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
                   </button>
                 </div>
                 <p className="text-white text-sm mt-1">
