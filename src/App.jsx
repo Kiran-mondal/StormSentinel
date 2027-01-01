@@ -1676,7 +1676,7 @@ export default function App() {
       
       {/* Header */}
       <div className="absolute top-4 left-4 right-4 z-10 flex flex-col md:flex-row gap-3 justify-between items-start md:items-center pointer-events-auto">
-        <div className="flex items-center gap-3 bg-white/5 backdrop-blur-md border border-white/10 px-4 py-2.5 rounded-2xl shadow-lg w-full md:w-auto">
+        <div className="flex items-center gap-3 bg-slate-950/60 backdrop-blur-xl border border-white/10 px-4 py-2.5 rounded-2xl shadow-lg w-full md:w-auto">
           <div className="w-8 h-8 md:w-10 md:h-10 bg-cyan-400/10 border border-cyan-400/30 rounded-xl flex items-center justify-center shadow-[0_0_15px_rgba(76,215,246,0.2)]"><Zap className="w-4 h-4 md:w-5 md:h-5 text-cyan-400" /></div>
           <div>
             <h1 className="text-lg md:text-xl font-bold text-white tracking-wide">StormSentinel</h1>
@@ -1799,7 +1799,7 @@ export default function App() {
           />
         </div>
 
-        <div className="bg-white/5 backdrop-blur-md border border-white/10 p-3 md:p-4 rounded-2xl shadow-xl overflow-y-auto md:overflow-visible">
+        <div className="bg-slate-950/65 backdrop-blur-xl border border-white/10 p-3 md:p-4 rounded-2xl shadow-xl overflow-y-auto md:overflow-visible">
           <div className="flex justify-between items-center mb-3">
             <h2 className="font-semibold text-white text-sm md:text-base">Local Metrics</h2>
             <span className="flex items-center gap-1.5 text-[9px] md:text-[10px] text-green-400">
