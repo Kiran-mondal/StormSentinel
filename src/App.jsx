@@ -785,7 +785,7 @@ const Earth = ({ weatherData, targetCoords, onGlobeClick, strikes, placePhoto, l
     // ease the zoom toward its target distance
     if (zoomRef.current != null) {
       const cur = camera.position.length();
-      const next = cur + (zoomRef.current - cur) * Math.min(1, dt * 8);
+      const next = cur + (zoomRef.current - cur) * Math.min(1, dt * 12);
       if (Math.abs(next - zoomRef.current) < 0.002) {
         camera.position.setLength(zoomRef.current);
         zoomRef.current = null;
