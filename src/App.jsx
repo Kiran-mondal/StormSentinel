@@ -1074,6 +1074,21 @@ export default function App() {
     fetchWeather('', lat, lon, false);
   };
 
+  // Copy a saved place's name and coordinates, same as the pin label.
+  const [copiedSaved, setCopiedSaved] = useState(null);
+  const copySaved = (loc) => {
+    const text = `${loc.name}, ${Number(loc.lat).toFixed(4)}, ${Number(loc.lon).toFixed(4)}`;
+    if (navigator.clipboard?.writeText) {
+      navigator.clipboard
+        .writeText(text)
+        .then(() => {
+          setCopiedSaved(loc.name);
+          setTimeout(() => setCopiedSaved((c) => (c === loc.name ? null : c)), 1500);
+        })
+        .catch(() => {});
+    }
+  };
+
   const toggleSaveLocation = (specificLoc = null) => {
     const locToToggle = specificLoc || { name: weatherData.location, lat: targetCoords.lat, lon: targetCoords.lon };
     if (!locToToggle.name) return;
@@ -1379,6 +1394,14 @@ export default function App() {
                         {loc.risk}
                       </span>
                     )}
+                    <button
+                      onClick={(e) => { e.stopPropagation(); copySaved(loc); }}
+                      className="text-slate-500 hover:text-cyan-300 transition text-xs shrink-0"
+                      title={copiedSaved === loc.name ? 'Copied' : 'Copy coordinates'}
+                      aria-label={copiedSaved === loc.name ? 'Copied' : 'Copy coordinates'}
+                    >
+                      {copiedSaved === loc.name ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                    </button>
                     <button 
                       onClick={(e) => { e.stopPropagation(); toggleSaveLocation(loc); }} 
                       className="text-slate-500 hover:text-red-400 transition opacity-0 group-hover:opacity-100 text-xs"
