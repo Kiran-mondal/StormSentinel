@@ -782,6 +782,18 @@ const Earth = ({ weatherData, targetCoords, onGlobeClick, strikes, placePhoto, l
       if (home.t >= 1) homeRef.current.t = null;
     }
 
+    // ease the zoom toward its target distance
+    if (zoomRef.current != null) {
+      const cur = camera.position.length();
+      const next = cur + (zoomRef.current - cur) * Math.min(1, dt * 8);
+      if (Math.abs(next - zoomRef.current) < 0.002) {
+        camera.position.setLength(zoomRef.current);
+        zoomRef.current = null;
+      } else {
+        camera.position.setLength(next);
+      }
+    }
+
     // the pin label goes behind the header once it rises into its area
     if (targetCoords) {
       const p = new THREE.Vector3(...globePoint(targetCoords.lat, targetCoords.lon, 1.05));
@@ -991,6 +1003,52 @@ const Earth = ({ weatherData, targetCoords, onGlobeClick, strikes, placePhoto, l
       if (homeRef.current.timer) clearTimeout(homeRef.current.timer);
     };
   }, [controls, camera]);
+
+  // Smooth zoom: the wheel and a pinch move a target distance and the camera
+  // eases to it every frame, instead of jumping there.
+  const zoomRef = useRef(null);
+  useEffect(() => {
+    if (!controls) return;
+    const el = gl.domElement;
+    const clampD = (d) => Math.max(1.15, Math.min(4, d));
+    const base = () => zoomRef.current ?? camera.position.length();
+    const onWheel = (e) => {
+      e.preventDefault();
+      zoomRef.current = clampD(base() * Math.exp(e.deltaY * 0.0012));
+    };
+    const pointers = new Map();
+    let pinch = null;
+    const onDown = (e) => {
+      if (e.pointerType !== 'touch') return;
+      pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    };
+    const onMove = (e) => {
+      if (!pointers.has(e.pointerId)) return;
+      pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (pointers.size === 2) {
+        const [a, b] = [...pointers.values()];
+        const d = Math.hypot(a.x - b.x, a.y - b.y);
+        if (pinch && d > 0) zoomRef.current = clampD(base() * (pinch / d));
+        pinch = d;
+      }
+    };
+    const onUp = (e) => {
+      pointers.delete(e.pointerId);
+      if (pointers.size < 2) pinch = null;
+    };
+    el.addEventListener('wheel', onWheel, { passive: false });
+    el.addEventListener('pointerdown', onDown);
+    el.addEventListener('pointermove', onMove);
+    el.addEventListener('pointerup', onUp);
+    el.addEventListener('pointercancel', onUp);
+    return () => {
+      el.removeEventListener('wheel', onWheel);
+      el.removeEventListener('pointerdown', onDown);
+      el.removeEventListener('pointermove', onMove);
+      el.removeEventListener('pointerup', onUp);
+      el.removeEventListener('pointercancel', onUp);
+    };
+  }, [controls, gl, camera]);
 
   const turnRef = useRef(null);
   useEffect(() => {
@@ -1966,7 +2024,7 @@ export default function App() {
         <SpaceDust />
         <SkyHDRI />
         <Bloom />
-        <OrbitControls enablePan={false} enableDamping dampingFactor={0.05} minDistance={1.15} maxDistance={4} makeDefault />
+        <OrbitControls enablePan={false} enableZoom={false} enableDamping dampingFactor={0.075} rotateSpeed={0.85} minDistance={1.15} maxDistance={4} makeDefault />
       </Canvas>
     </div>
   );
