@@ -1209,6 +1209,9 @@ export default function App() {
   
   const [showEdit, setShowEdit] = useState(false);
   const [editForm, setEditForm] = useState({ temp: '', status: '', rain: '' });
+  const [adminKey, setAdminKey] = useState(() => {
+    try { return localStorage.getItem('stormSentinel_adminKey') || ''; } catch (e) { return ''; }
+  });
   
   const [savedLocations, setSavedLocations] = useState([]);
   const [showBookmarks, setShowBookmarks] = useState(false);
@@ -1216,7 +1219,7 @@ export default function App() {
   const [radarHost, setRadarHost] = useState('');
   const [radarFrames, setRadarFrames] = useState([]);
   const [radarIndex, setRadarIndex] = useState(0);
-  const [radarPlaying, setRadarPlaying] = useState(true);
+  const [radarPlaying, setRadarPlaying] = useState(false); // play only when asked
 
   // RainViewer: the radar frames of the last two hours (about 13 of them).
   useEffect(() => {
@@ -1396,9 +1399,9 @@ export default function App() {
   const handleOverrideSubmit = async () => {
     if (!weatherData) return;
     try {
-      await fetch('/override', {
+      const res = await fetch('/override', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...(adminKey ? { 'X-Admin-Key': adminKey } : {}) },
         body: JSON.stringify({
           location: weatherData.location,
           temp: editForm.temp,
@@ -1406,6 +1409,11 @@ export default function App() {
           rain_chance: editForm.rain
         })
       });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        alert(err.error || 'Override failed');
+        return;
+      }
       setShowEdit(false);
       fetchWeather(weatherData.location, targetCoords?.lat, targetCoords?.lon);
     } catch (e) {
@@ -1414,7 +1422,13 @@ export default function App() {
   };
 
   useEffect(() => {
-    const stored = JSON.parse(localStorage.getItem('stormSentinel_saved')) || [];
+    let stored = [];
+    try {
+      const parsed = JSON.parse(localStorage.getItem('stormSentinel_saved'));
+      if (Array.isArray(parsed)) stored = parsed;
+    } catch (e) {
+      stored = [];
+    }
     setSavedLocations(stored);
 
     // ওয়েবসাইট খুললেই একটি রেন্ডম শহর দেখাবে
@@ -1905,6 +1919,19 @@ export default function App() {
                   <label className="text-[10px] uppercase tracking-widest text-slate-400">Rain (%)</label>
                   <input type="number" className="w-full bg-black/40 border border-white/10 rounded-lg px-3 py-2 mt-1 text-sm text-white outline-none focus:border-cyan-400" onChange={e => setEditForm({...editForm, rain: e.target.value})} />
                 </div>
+              </div>
+              <div>
+                <label className="text-[10px] uppercase tracking-widest text-slate-400">Admin key</label>
+                <input
+                  type="password"
+                  value={adminKey}
+                  placeholder="ADMIN_SECRET_KEY"
+                  className="w-full bg-black/40 border border-white/10 rounded-lg px-3 py-2 mt-1 text-sm text-white outline-none focus:border-cyan-400"
+                  onChange={(e) => {
+                    setAdminKey(e.target.value);
+                    try { localStorage.setItem('stormSentinel_adminKey', e.target.value); } catch (err) { /* ignore */ }
+                  }}
+                />
               </div>
               <button onClick={handleOverrideSubmit} className="w-full bg-cyan-400 text-black font-bold py-2.5 rounded-lg mt-2 hover:bg-cyan-300 transition shadow-[0_0_15px_rgba(76,215,246,0.4)]">
                 Transmit Update

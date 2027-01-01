@@ -13,7 +13,8 @@ from sensor_simulator import get_real_storm_data
 app = Flask(__name__)
 
 # মেমোরি স্টোরেজ (লিমিটেড)
-data_log = []
+# chart values per location, so one city's sparkline is not mixed with another's
+data_log = {}
 user_corrections = {}
 rate_limit_store = {}
 
@@ -29,19 +30,29 @@ def sanitize_string(text, max_len=40):
     cleaned = re.sub(r'[<>"\';()&]', '', str(text))
     return cleaned.strip()[:max_len]
 
+def client_ip():
+    # Vercel appends the real client address last; take the last entry so a
+    # caller cannot choose its own rate-limit key by sending X-Forwarded-For.
+    xff = request.headers.get('X-Forwarded-For', '')
+    if xff:
+        return xff.split(',')[-1].strip()
+    return request.remote_addr or 'unknown'
+
+
 def is_rate_limited(client_ip):
     now = time.time()
-    # পুরোনো আইপি রেকর্ড পরিষ্কার করা (Memory leak রোধে)
+    # drop only the stale buckets instead of clearing everyone's counter
     if len(rate_limit_store) > 500:
-        rate_limit_store.clear()
-        
+        for ip in [k for k, v in rate_limit_store.items() if not v or now - v[-1] >= RATE_LIMIT_WINDOW]:
+            del rate_limit_store[ip]
+
     records = rate_limit_store.get(client_ip, [])
     records = [t for t in records if now - t < RATE_LIMIT_WINDOW]
-    
+
     if len(records) >= MAX_REQUESTS_PER_WINDOW:
         rate_limit_store[client_ip] = records
         return True
-        
+
     records.append(now)
     rate_limit_store[client_ip] = records
     return False
@@ -56,15 +67,16 @@ def add_security_headers(response):
 
 @app.route("/override", methods=["POST"])
 def override_data():
-    client_ip = request.headers.get('X-Forwarded-For', request.remote_addr)
-    if is_rate_limited(client_ip):
+    ip = client_ip()
+    if is_rate_limited(ip):
         return jsonify({"error": "Too many requests. Please try again later."}), 429
 
-    # ১. Admin Secret Key যাচাই করা (যদি Vercel Environment Variable-এ সেট করা থাকে)
+    # ১. Admin Secret Key যাচাই করা — key সেট না থাকলে override বন্ধ থাকে
     expected_admin_key = os.environ.get("ADMIN_SECRET_KEY")
+    if not expected_admin_key:
+        return jsonify({"error": "Overrides are disabled: ADMIN_SECRET_KEY is not set"}), 503
     provided_key = request.headers.get("X-Admin-Key", "")
-    
-    if expected_admin_key and provided_key != expected_admin_key:
+    if provided_key != expected_admin_key:
         return jsonify({"error": "Unauthorized: Invalid Admin Key"}), 403
 
     # ২. JSON Payload নিরাপদভাবে গ্রহণ করা
@@ -116,8 +128,8 @@ def override_data():
 def get_data():
     global data_log
     
-    client_ip = request.headers.get('X-Forwarded-For', request.remote_addr)
-    if is_rate_limited(client_ip):
+    ip = client_ip()
+    if is_rate_limited(ip):
         return jsonify({"error": "Rate limit exceeded"}), 429
 
     city = sanitize_string(request.args.get('city'), max_len=50)
@@ -151,12 +163,15 @@ def get_data():
             live_data["rain_chance"] = override["rain_chance"]
     
     timestamp = time.time()
-    data_log.append((timestamp, live_data.get("chart_val", 0)))
-    if len(data_log) > 30:
-        data_log.pop(0)
+    log = data_log.setdefault(loc, [])
+    log.append((timestamp, live_data.get("chart_val", 0)))
+    if len(log) > 30:
+        log.pop(0)
+    if len(data_log) > 200:
+        data_log.pop(next(iter(data_log)))
 
-    labels = [point[0] for point in data_log]
-    values = [point[1] for point in data_log]
+    labels = [point[0] for point in log]
+    values = [point[1] for point in log]
     
     # API Response Filtering: শুধুমাত্র ক্লায়েন্টের প্রয়োজনীয় এবং নিরাপদ ডেটা রিটার্ন করা হচ্ছে
     return jsonify({
@@ -210,8 +225,8 @@ def _rank_one(place):
 
 @app.route("/rank", methods=["POST"])
 def rank_places():
-    client_ip = request.headers.get('X-Forwarded-For', request.remote_addr)
-    if is_rate_limited(client_ip):
+    ip = client_ip()
+    if is_rate_limited(ip):
         return jsonify({"error": "Rate limit exceeded"}), 429
 
     body = request.get_json(silent=True) or {}

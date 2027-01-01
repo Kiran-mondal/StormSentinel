@@ -168,3 +168,13 @@ def get_real_storm_data(city=None, lat=None, lon=None):
             "risk": "UNKNOWN", 
             "chart_val": 0
     }
+
+def get_frequency():
+    """Legacy helper for the desktop scripts (gui_app.py, lightning_alert.py):
+    a rough lightning frequency in Hz, from the CAPE at the caller's location."""
+    data = get_real_storm_data()
+    cape = data.get("cape") or 0
+    try:
+        return round(max(0.0, min(150.0, float(cape) / 20.0)), 1)
+    except (TypeError, ValueError):
+        return 0.0
