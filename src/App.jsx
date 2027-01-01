@@ -9,7 +9,7 @@ import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { RGBELoader } from 'three/examples/jsm/loaders/RGBELoader.js';
 import { connectLightning, distanceKm, bearingDeg, compass } from './lightning';
-import { Zap, Pin, MapPin, Pencil, X } from 'lucide-react';
+import { Zap, Pin, MapPin, Pencil, X, Copy, Check } from 'lucide-react';
 
 // The globe turns like the real Earth, at real time: one sidereal day per full
 // turn (86,164 s), no time lapse.
@@ -883,10 +883,11 @@ const Earth = ({ weatherData, targetCoords, onGlobeClick, strikes, placePhoto, l
             >
               <button
                 onClick={copyCoords}
-                title="Copy coordinates"
-                className="pointer-events-auto absolute top-1 right-1 z-20 text-[9px] px-1.5 py-0.5 rounded bg-black/50 text-cyan-200 border border-cyan-400/40 hover:bg-black/70"
+                title={copied ? 'Copied' : 'Copy coordinates'}
+                aria-label={copied ? 'Copied' : 'Copy coordinates'}
+                className="pointer-events-auto absolute top-1 right-1 z-20 p-1 rounded bg-black/50 text-cyan-200 border border-cyan-400/40 hover:bg-black/70"
               >
-                {copied ? 'Copied' : 'Copy'}
+                {copied ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
               </button>
               <div 
                 className="absolute inset-0 bg-cover bg-center opacity-60 mix-blend-screen transition-all duration-500"
