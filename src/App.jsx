@@ -974,8 +974,22 @@ const Earth = ({ weatherData, targetCoords, onGlobeClick, strikes, placePhoto, l
   // should be right now.
   const spinRef = useRef({ angle: 0, time: Date.now() });
 
-  // After a drag, the view eases back to the front (the zoom is kept).
+  // After a drag (or a zoom), the view eases back to the front (the zoom is
+  // kept). Every interaction restarts the 2.5 s timer.
   const homeRef = useRef({ timer: null, t: null });
+  const zoomRef = useRef(null);
+  const scheduleHome = () => {
+    if (homeRef.current.timer) clearTimeout(homeRef.current.timer);
+    homeRef.current.timer = setTimeout(() => {
+      const dist = Math.max(1.15, zoomRef.current ?? camera.position.length());
+      homeRef.current.t = {
+        t: 0,
+        fromPos: camera.position.clone(),
+        toPos: new THREE.Vector3(0, 0, dist),
+        fromTarget: controls ? controls.target.clone() : new THREE.Vector3(),
+      };
+    }, 2500);
+  };
   useEffect(() => {
     if (!controls) return;
     const cancel = () => {
@@ -983,18 +997,7 @@ const Earth = ({ weatherData, targetCoords, onGlobeClick, strikes, placePhoto, l
       homeRef.current.t = null;
     };
     const onStart = () => cancel();
-    const onEnd = () => {
-      if (homeRef.current.timer) clearTimeout(homeRef.current.timer);
-      homeRef.current.timer = setTimeout(() => {
-        const dist = Math.max(1.15, camera.position.length());
-        homeRef.current.t = {
-          t: 0,
-          fromPos: camera.position.clone(),
-          toPos: new THREE.Vector3(0, 0, dist),
-          fromTarget: controls.target.clone(),
-        };
-      }, 2500);
-    };
+    const onEnd = () => scheduleHome();
     controls.addEventListener('start', onStart);
     controls.addEventListener('end', onEnd);
     return () => {
@@ -1006,7 +1009,6 @@ const Earth = ({ weatherData, targetCoords, onGlobeClick, strikes, placePhoto, l
 
   // Smooth zoom: the wheel and a pinch move a target distance and the camera
   // eases to it every frame, instead of jumping there.
-  const zoomRef = useRef(null);
   useEffect(() => {
     if (!controls) return;
     const el = gl.domElement;
@@ -1015,6 +1017,7 @@ const Earth = ({ weatherData, targetCoords, onGlobeClick, strikes, placePhoto, l
     const onWheel = (e) => {
       e.preventDefault();
       zoomRef.current = clampD(base() * Math.exp(e.deltaY * 0.0012));
+      scheduleHome();
     };
     const pointers = new Map();
     let pinch = null;
@@ -1028,7 +1031,10 @@ const Earth = ({ weatherData, targetCoords, onGlobeClick, strikes, placePhoto, l
       if (pointers.size === 2) {
         const [a, b] = [...pointers.values()];
         const d = Math.hypot(a.x - b.x, a.y - b.y);
-        if (pinch && d > 0) zoomRef.current = clampD(base() * (pinch / d));
+        if (pinch && d > 0) {
+          zoomRef.current = clampD(base() * (pinch / d));
+          scheduleHome();
+        }
         pinch = d;
       }
     };
@@ -2026,7 +2032,7 @@ export default function App() {
         <SpaceDust />
         <SkyHDRI />
         <Bloom />
-        <OrbitControls enablePan={false} enableZoom={false} enableDamping dampingFactor={0.075} rotateSpeed={0.85} minDistance={1.15} maxDistance={4} makeDefault />
+        <OrbitControls enablePan={false} enableZoom={false} enableDamping dampingFactor={0.15} rotateSpeed={0.85} minDistance={1.15} maxDistance={4} makeDefault />
       </Canvas>
     </div>
   );
