@@ -513,6 +513,83 @@ function subsolarPoint(date = new Date()) {
   return { lat, lon };
 }
 
+// --- satellite tiles (ESRI World Imagery) for the close-up view ---
+const TILE_URL = (z, x, y) =>
+  `https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/${z}/${y}/${x}`;
+
+// lat/lon -> the tile that holds it at zoom z
+function tileFromLatLon(lat, lon, z) {
+  const n = 2 ** z;
+  const latRad = (lat * Math.PI) / 180;
+  const x = Math.floor(((lon + 180) / 360) * n);
+  const y = Math.floor(
+    ((1 - Math.log(Math.tan(latRad) + 1 / Math.cos(latRad)) / Math.PI) / 2) * n,
+  );
+  return { x: Math.min(n - 1, Math.max(0, x)), y: Math.min(n - 1, Math.max(0, y)) };
+}
+
+// latitude of the top edge of tile row y (Web Mercator)
+function tileLatEdge(z, y) {
+  const n = 2 ** z;
+  return (Math.atan(Math.sinh(Math.PI * (1 - (2 * y) / n))) * 180) / Math.PI;
+}
+
+// Average colour of a rectangle of an image (fractions 0..1), or null.
+function avgColorRect(img, u0, v0, u1, v1) {
+  try {
+    const c = document.createElement('canvas');
+    c.width = c.height = 16;
+    const x = c.getContext('2d');
+    const sx = Math.max(0, Math.min(1, u0)) * img.width;
+    const sy = Math.max(0, Math.min(1, v0)) * img.height;
+    const sw = Math.max(1, (Math.min(1, u1) - Math.max(0, u0)) * img.width);
+    const sh = Math.max(1, (Math.min(1, v1) - Math.max(0, v0)) * img.height);
+    x.drawImage(img, sx, sy, sw, sh, 0, 0, 16, 16);
+    const d = x.getImageData(0, 0, 16, 16).data;
+    let r = 0, g = 0, b = 0;
+    for (let i = 0; i < d.length; i += 4) { r += d[i]; g += d[i + 1]; b += d[i + 2]; }
+    const n = d.length / 4;
+    return [r / n, g / n, b / n];
+  } catch (e) {
+    return null;
+  }
+}
+
+// A normal map from a square canvas, using its brightness as height — gives
+// the satellite patch the same rough, rocky surface as the rest of the globe.
+function normalFromCanvas(source, strength = 1.6) {
+  const S = 512;
+  const c = document.createElement('canvas');
+  c.width = c.height = S;
+  const x = c.getContext('2d');
+  x.drawImage(source, 0, 0, S, S);
+  const src = x.getImageData(0, 0, S, S);
+  const h = new Float32Array(S * S);
+  for (let i = 0, p = 0; i < src.data.length; i += 4, p++) {
+    h[p] = (0.299 * src.data[i] + 0.587 * src.data[i + 1] + 0.114 * src.data[i + 2]) / 255;
+  }
+  const out = x.createImageData(S, S);
+  for (let y = 0; y < S; y++) {
+    for (let xx = 0; xx < S; xx++) {
+      const xl = Math.max(0, xx - 1), xr = Math.min(S - 1, xx + 1);
+      const yu = Math.max(0, y - 1), yd = Math.min(S - 1, y + 1);
+      const dx = (h[y * S + xr] - h[y * S + xl]) * strength;
+      const dy = (h[yd * S + xx] - h[yu * S + xx]) * strength;
+      const nx = -dx, ny = -dy;
+      const len = Math.hypot(nx, ny, 1) || 1;
+      const i = (y * S + xx) * 4;
+      out.data[i] = (nx / len * 0.5 + 0.5) * 255;
+      out.data[i + 1] = (ny / len * 0.5 + 0.5) * 255;
+      out.data[i + 2] = (1 / len * 0.5 + 0.5) * 255;
+      out.data[i + 3] = 255;
+    }
+  }
+  x.putImageData(out, 0, 0);
+  const map = new THREE.CanvasTexture(c);
+  map.colorSpace = THREE.NoColorSpace;
+  return map;
+}
+
 // --- rain radar (RainViewer): a patch around the searched city ---
 const RADAR_Z = 5; // 11.25 degrees of longitude per tile
 const RADAR_N = 3; // 3 x 3 tiles around the city
