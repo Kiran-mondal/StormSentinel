@@ -513,93 +513,102 @@ function subsolarPoint(date = new Date()) {
   return { lat, lon };
 }
 
-// --- rain radar (RainViewer): the last two hours of rain, as a texture ---
-const RADAR_Z = 2; // 4 x 4 tiles cover the world
-const RADAR_N = 1 << RADAR_Z;
-const RADAR_PX = 256 * RADAR_N;
+// --- rain radar (RainViewer): a patch around the searched city ---
+const RADAR_Z = 5; // 11.25 degrees of longitude per tile
+const RADAR_N = 3; // 3 x 3 tiles around the city
 
-function mercatorY(latDeg) {
-  const lat = (latDeg * Math.PI) / 180;
-  return (1 - Math.log(Math.tan(lat) + 1 / Math.cos(lat)) / Math.PI) / 2;
+function radarTileUrl(host, path, z, x, y) {
+  return `${host}${path}/256/${z}/${x}/${y}/2/1_1.png`;
 }
 
-// 16 radar tiles -> one Mercator canvas -> reprojected to equirectangular
-function buildRadarTexture(host, path) {
+// 3 x 3 radar tiles around the city -> one canvas texture
+function buildRadarPatch(host, path, lat, lon) {
   return new Promise((resolve) => {
-    const merc = document.createElement('canvas');
-    merc.width = merc.height = RADAR_PX;
-    const mctx = merc.getContext('2d');
+    const n = 2 ** RADAR_Z;
+    const t = tileFromLatLon(lat, lon, RADAR_Z);
+    const x0 = t.x - 1;
+    const y0 = t.y - 1;
+    const SIZE = 256;
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = SIZE * RADAR_N;
+    const ctx = canvas.getContext('2d');
     const jobs = [];
-    for (let y = 0; y < RADAR_N; y++) {
-      for (let x = 0; x < RADAR_N; x++) {
+    for (let dy = 0; dy < RADAR_N; dy++) {
+      for (let dx = 0; dx < RADAR_N; dx++) {
+        const y = y0 + dy;
+        if (y < 0 || y >= n) continue;
+        const x = (((x0 + dx) % n) + n) % n;
         jobs.push(
           new Promise((res) => {
             const img = new Image();
             img.crossOrigin = 'anonymous';
-            img.onload = () => { mctx.drawImage(img, x * 256, y * 256, 256, 256); res(); };
+            img.onload = () => { ctx.drawImage(img, dx * SIZE, dy * SIZE, SIZE, SIZE); res(); };
             img.onerror = () => res();
-            img.src = `${host}${path}/256/${RADAR_Z}/${x}/${y}/2/1_1.png`;
+            img.src = radarTileUrl(host, path, RADAR_Z, x, y);
           }),
         );
       }
     }
     Promise.all(jobs).then(() => {
-      const W = 1024, H = 512;
-      const out = document.createElement('canvas');
-      out.width = W; out.height = H;
-      const ctx = out.getContext('2d');
-      const src = mctx.getImageData(0, 0, RADAR_PX, RADAR_PX);
-      const dst = ctx.createImageData(W, H);
-      for (let j = 0; j < H; j++) {
-        const lat = 90 - (j / (H - 1)) * 180;
-        if (Math.abs(lat) > 85) continue;
-        const my = Math.min(RADAR_PX - 1, Math.max(0, Math.floor(mercatorY(lat) * RADAR_PX)));
-        for (let i = 0; i < W; i++) {
-          const mx = Math.min(RADAR_PX - 1, Math.floor((i / W) * RADAR_PX));
-          const si = (my * RADAR_PX + mx) * 4;
-          const di = (j * W + i) * 4;
-          dst.data[di] = src.data[si];
-          dst.data[di + 1] = src.data[si + 1];
-          dst.data[di + 2] = src.data[si + 2];
-          dst.data[di + 3] = src.data[si + 3];
-        }
-      }
-      ctx.putImageData(dst, 0, 0);
-      const tex = new THREE.CanvasTexture(out);
+      const tex = new THREE.CanvasTexture(canvas);
       tex.colorSpace = THREE.SRGBColorSpace;
       resolve(tex);
     });
   });
 }
 
-// The radar shell: unlit so rain shows the same at night, above the night
-// shading and the satellite patch.
-function RadarLayer({ host, frames, index }) {
+// The radar patch: a spherical rectangle over the tile block around the city,
+// unlit so rain reads the same at night.
+function RadarLayer({ host, frames, index, center }) {
   const [tex, setTex] = useState(null);
   const cache = useRef(new Map());
 
+  const geo = useMemo(() => {
+    if (!center) return null;
+    const n = 2 ** RADAR_Z;
+    const t = tileFromLatLon(center.lat, center.lon, RADAR_Z);
+    const x0 = t.x - 1;
+    const y0 = t.y - 1;
+    const lonMin = (x0 / n) * 360 - 180;
+    const lonMax = ((x0 + RADAR_N) / n) * 360 - 180;
+    const latTop = tileLatEdge(RADAR_Z, y0);
+    const latBot = tileLatEdge(RADAR_Z, y0 + RADAR_N);
+    return new THREE.SphereGeometry(
+      1.022,
+      48,
+      48,
+      ((lonMin + 180) * Math.PI) / 180,
+      ((lonMax - lonMin) * Math.PI) / 180,
+      ((90 - latTop) * Math.PI) / 180,
+      ((latTop - latBot) * Math.PI) / 180,
+    );
+  }, [center]);
+
   useEffect(() => {
     const f = frames[index];
-    if (!f || !host) return;
-    const hit = cache.current.get(f.path);
+    if (!host || !f || !center) return;
+    const t = tileFromLatLon(center.lat, center.lon, RADAR_Z);
+    const key = `${f.path}|${t.x}|${t.y}`;
+    const hit = cache.current.get(key);
     if (hit) { setTex(hit); return; }
     let alive = true;
-    buildRadarTexture(host, f.path).then((t) => {
-      cache.current.set(f.path, t);
-      if (alive) setTex(t);
-      // warm up the next frame so the loop does not stutter
+    buildRadarPatch(host, f.path, center.lat, center.lon).then((tx) => {
+      cache.current.set(key, tx);
+      if (alive) setTex(tx);
       const next = frames[(index + 1) % frames.length];
-      if (next && !cache.current.has(next.path)) {
-        buildRadarTexture(host, next.path).then((nt) => cache.current.set(next.path, nt));
+      if (next) {
+        const nk = `${next.path}|${t.x}|${t.y}`;
+        if (!cache.current.has(nk)) {
+          buildRadarPatch(host, next.path, center.lat, center.lon).then((nt) => cache.current.set(nk, nt));
+        }
       }
     });
     return () => { alive = false; };
-  }, [host, frames, index]);
+  }, [host, frames, index, center]);
 
-  if (!tex) return null;
+  if (!tex || !geo) return null;
   return (
-    <mesh>
-      <sphereGeometry args={[1.02, 96, 96]} />
+    <mesh geometry={geo}>
       <meshBasicMaterial map={tex} transparent depthWrite={false} opacity={0.9} toneMapped={false} />
     </mesh>
   );
@@ -1033,7 +1042,7 @@ const Earth = ({ weatherData, targetCoords, onGlobeClick, strikes, placePhoto, l
       )}
 
       {radar && radar.frames.length > 0 && (
-        <RadarLayer host={radar.host} frames={radar.frames} index={radar.index} />
+        <RadarLayer host={radar.host} frames={radar.frames} index={radar.index} center={targetCoords} />
       )}
 
       <Atmosphere sun={sunVec} />
