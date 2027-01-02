@@ -9,7 +9,7 @@ import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { RGBELoader } from 'three/examples/jsm/loaders/RGBELoader.js';
 import { connectLightning, distanceKm, bearingDeg, compass } from './lightning';
-import { Zap, Pin, MapPin, Pencil, X, Copy, Check, Play, Pause } from 'lucide-react';
+import { Zap, Pin, MapPin, Pencil, X, Copy, Check, Play, Pause, Share2 } from 'lucide-react';
 
 // The globe turns like the real Earth, at real time: one sidereal day per full
 // turn (86,164 s), no time lapse.
@@ -1705,6 +1705,30 @@ export default function App() {
     fetchWeather('', lat, lon, false);
   };
 
+  // Share the current city: the native share sheet on a phone, otherwise the
+  // link goes to the clipboard.
+  const [shared, setShared] = useState(false);
+  const shareCity = async () => {
+    const name = weatherData?.location || '';
+    const lat = targetCoords?.lat;
+    const lon = targetCoords?.lon;
+    let url = window.location.origin + '/';
+    if (name && !/^(Lat:|Precise GPS|Approximate)/.test(name)) {
+      url += '?city=' + encodeURIComponent(name);
+    } else if (lat != null && lon != null) {
+      url += '?lat=' + lat.toFixed(4) + '&lon=' + lon.toFixed(4);
+    }
+    try {
+      if (navigator.share) {
+        await navigator.share({ title: 'StormSentinel', text: name ? name + ' — live weather' : 'Live weather', url });
+        return;
+      }
+      await navigator.clipboard.writeText(url);
+      setShared(true);
+      setTimeout(() => setShared(false), 1500);
+    } catch (e) { /* the share sheet was closed */ }
+  };
+
   // Copy a saved place's name and coordinates, same as the pin label.
   const [copiedSaved, setCopiedSaved] = useState(null);
   const copySaved = (loc) => {
@@ -1769,6 +1793,24 @@ export default function App() {
       stored = [];
     }
     setSavedLocations(stored);
+
+    // A shared link opens straight on its city: ?city=Kolkata or ?lat=..&lon=..
+    const params = new URLSearchParams(window.location.search);
+    const urlCity = params.get('city');
+    const urlLat = params.get('lat');
+    const urlLon = params.get('lon');
+    if (urlCity) {
+      fetchWeather(urlCity);
+      return;
+    }
+    if (urlLat !== null && urlLon !== null) {
+      const la = Number(urlLat);
+      const lo = Number(urlLon);
+      if (Number.isFinite(la) && Number.isFinite(lo)) {
+        fetchWeather('', la, lo);
+        return;
+      }
+    }
 
     // ওয়েবসাইট খুললেই একটি রেন্ডম শহর দেখাবে
     const randomCity = globalCities[Math.floor(Math.random() * globalCities.length)];
@@ -2092,6 +2134,14 @@ export default function App() {
                       title="Save Location"
                     >
                       {isCurrentlySaved ? <Pin className="w-4 h-4" /> : <MapPin className="w-4 h-4" />}
+                    </button>
+                    <button
+                      onClick={shareCity}
+                      className="transition-transform hover:scale-110 text-slate-500 hover:text-cyan-300"
+                      title={shared ? 'Link copied' : 'Share this city'}
+                      aria-label={shared ? 'Link copied' : 'Share this city'}
+                    >
+                      {shared ? <Check className="w-4 h-4" /> : <Share2 className="w-4 h-4" />}
                     </button>
                   </div>
                   {localTime && <p className="text-[10px] text-slate-400 mt-0.5">{localTime} local time</p>}
