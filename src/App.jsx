@@ -787,8 +787,94 @@ function estimateArrival(frames, masks, lat, lon) {
   return { text: `Rain reaches you in about ${mins} min` };
 }
 
+// --- wind streamlines ------------------------------------------------------
+// A small grid of Open-Meteo wind vectors around the city drives short trails
+// that drift with the wind over the globe.
+function WindStreamlines({ field }) {
+  const N = 360;
+  const dataRef = useRef(null);
+
+  const geo = useMemo(() => {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(N * 2 * 3), 3));
+    return g;
+  }, []);
+
+  useEffect(() => {
+    if (!field) return;
+    const ll = new Float32Array(N * 2);
+    const spanLat = field.step * (field.nLat - 1);
+    const spanLon = field.step * (field.nLon - 1);
+    for (let i = 0; i < N; i++) {
+      ll[i * 2] = field.lat0 + Math.random() * spanLat;
+      ll[i * 2 + 1] = field.lon0 + Math.random() * spanLon;
+    }
+    dataRef.current = { ll, tail: new Float32Array(N * 2) };
+  }, [field]);
+
+  useFrame((_, dt) => {
+    const d = dataRef.current;
+    if (!d || !field) return;
+    const pos = geo.attributes.position.array;
+    const SPEED = 8000; // visual speed-up: km/h -> degrees per second
+    const TRAIL = 1.2; // seconds of wind the trail covers
+    const spanLat = field.step * (field.nLat - 1);
+    const spanLon = field.step * (field.nLon - 1);
+    const at = (i, j) => i * field.nLon + j;
+
+    for (let k = 0; k < N; k++) {
+      let lat = d.ll[k * 2];
+      let lon = d.ll[k * 2 + 1];
+
+      const fx = (lon - field.lon0) / field.step;
+      const fy = (lat - field.lat0) / field.step;
+      const ix = Math.max(0, Math.min(field.nLon - 2, Math.floor(fx)));
+      const iy = Math.max(0, Math.min(field.nLat - 2, Math.floor(fy)));
+      const tx = Math.max(0, Math.min(1, fx - ix));
+      const ty = Math.max(0, Math.min(1, fy - iy));
+      const u =
+        (field.u[at(iy, ix)] * (1 - tx) + field.u[at(iy, ix + 1)] * tx) * (1 - ty) +
+        (field.u[at(iy + 1, ix)] * (1 - tx) + field.u[at(iy + 1, ix + 1)] * tx) * ty;
+      const v =
+        (field.v[at(iy, ix)] * (1 - tx) + field.v[at(iy, ix + 1)] * tx) * (1 - ty) +
+        (field.v[at(iy + 1, ix)] * (1 - tx) + field.v[at(iy + 1, ix + 1)] * tx) * ty;
+
+      const cosLat = Math.max(0.2, Math.cos((lat * Math.PI) / 180));
+      const dLat = ((v / 3600) / 111.32) * SPEED;
+      const dLon = ((u / 3600) / (111.32 * cosLat)) * SPEED;
+      lat += dLat * dt;
+      lon += dLon * dt;
+
+      if (lat < field.lat0 || lat > field.lat0 + spanLat || lon < field.lon0 || lon > field.lon0 + spanLon) {
+        lat = field.lat0 + Math.random() * spanLat;
+        lon = field.lon0 + Math.random() * spanLon;
+      }
+      d.ll[k * 2] = lat;
+      d.ll[k * 2 + 1] = lon;
+
+      const head = globePoint(lat, lon, 1.035);
+      const tail = globePoint(lat - dLat * TRAIL, lon - dLon * TRAIL, 1.035);
+
+      pos[k * 6] = tail[0];
+      pos[k * 6 + 1] = tail[1];
+      pos[k * 6 + 2] = tail[2];
+      pos[k * 6 + 3] = head[0];
+      pos[k * 6 + 4] = head[1];
+      pos[k * 6 + 5] = head[2];
+    }
+    geo.attributes.position.needsUpdate = true;
+  });
+
+  if (!field) return null;
+  return (
+    <lineSegments geometry={geo}>
+      <lineBasicMaterial color="#9fe8ff" transparent opacity={0.85} depthWrite={false} />
+    </lineSegments>
+  );
+}
+
 // --- থ্রিডি পৃথিবী ও AR পপ-আপ ---
-const Earth = ({ weatherData, targetCoords, onGlobeClick, strikes, placePhoto, localTime, sun, faceTick, radar }) => {
+const Earth = ({ weatherData, targetCoords, onGlobeClick, strikes, placePhoto, localTime, sun, faceTick, radar, wind }) => {
   const earthRef = useRef();
   const sphereRef = useRef(); 
   const [hidden, setHidden] = useState(false); 
@@ -1281,6 +1367,7 @@ const Earth = ({ weatherData, targetCoords, onGlobeClick, strikes, placePhoto, l
       {radar && radar.frames.length > 0 && (
         <RadarLayer host={radar.host} frames={radar.frames} index={radar.index} center={targetCoords} />
       )}
+      {wind && <WindStreamlines field={wind} />}
 
       <Atmosphere sun={sunVec} />
 
@@ -1381,6 +1468,48 @@ export default function App() {
   const [radarIndex, setRadarIndex] = useState(0);
   const [radarPlaying, setRadarPlaying] = useState(false); // play only when asked
   const [radarArrival, setRadarArrival] = useState(null);
+  const [windField, setWindField] = useState(null);
+
+  // Wind streamlines: a 6 x 6 grid of Open-Meteo wind vectors around the city.
+  useEffect(() => {
+    if (!targetCoords) { setWindField(null); return; }
+    let alive = true;
+    const nLat = 6, nLon = 6, step = 4;
+    const lat0 = Math.max(-85, targetCoords.lat - ((nLat - 1) * step) / 2);
+    const lon0 = targetCoords.lon - ((nLon - 1) * step) / 2;
+    const lats = [];
+    const lons = [];
+    for (let i = 0; i < nLat; i++) {
+      for (let j = 0; j < nLon; j++) {
+        lats.push((lat0 + i * step).toFixed(2));
+        lons.push((lon0 + j * step).toFixed(2));
+      }
+    }
+    const url =
+      'https://api.open-meteo.com/v1/forecast?latitude=' + lats.join(',') +
+      '&longitude=' + lons.join(',') +
+      '&current=wind_speed_10m,wind_direction_10m';
+    fetch(url)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (!alive || !d) return;
+        const list = Array.isArray(d) ? d : [d];
+        if (list.length < nLat * nLon) return;
+        const u = new Float32Array(nLat * nLon);
+        const v = new Float32Array(nLat * nLon);
+        list.forEach((item, k) => {
+          const c = (item && item.current) || {};
+          const sp = Number(c.wind_speed_10m) || 0;
+          const dir = ((Number(c.wind_direction_10m) || 0) * Math.PI) / 180;
+          // wind direction is where the wind comes from: blow toward dir + 180
+          u[k] = -sp * Math.sin(dir);
+          v[k] = -sp * Math.cos(dir);
+        });
+        setWindField({ lat0, lon0, step, nLat, nLon, u, v });
+      })
+      .catch(() => {});
+    return () => { alive = false; };
+  }, [targetCoords]);
 
   // RainViewer: the radar frames of the last two hours (about 13 of them).
   useEffect(() => {
@@ -2158,7 +2287,7 @@ export default function App() {
         <color attach="background" args={['#1b1f26']} />
         <ambientLight intensity={0.2} />
         <Stars radius={100} depth={50} count={500} factor={4} saturation={0} fade speed={1} />
-        <Earth weatherData={weatherData} targetCoords={targetCoords} onGlobeClick={handleGlobeClick} strikes={lightning.recent} placePhoto={placePhoto} localTime={localTime} sun={sunPos} faceTick={faceTick} radar={{ host: radarHost, frames: radarFrames, index: radarIndex }} />
+        <Earth weatherData={weatherData} targetCoords={targetCoords} onGlobeClick={handleGlobeClick} strikes={lightning.recent} placePhoto={placePhoto} localTime={localTime} sun={sunPos} faceTick={faceTick} radar={{ host: radarHost, frames: radarFrames, index: radarIndex }} wind={windField} />
         <SpaceDust />
         <SkyHDRI />
         <Bloom />
