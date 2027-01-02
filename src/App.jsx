@@ -1716,11 +1716,24 @@ export default function App() {
     window.addEventListener('beforeinstallprompt', onPrompt);
     return () => window.removeEventListener('beforeinstallprompt', onPrompt);
   }, []);
+  // iOS Safari has no beforeinstallprompt: show the button and explain the
+  // Share -> Add to Home Screen step instead.
+  const [iosInstall, setIosInstall] = useState(false);
+  const [iosHint, setIosHint] = useState(false);
+  useEffect(() => {
+    const ua = navigator.userAgent || '';
+    const ios = /iphone|ipad|ipod/i.test(ua) || (/macintosh/i.test(ua) && navigator.maxTouchPoints > 1);
+    const standalone = window.matchMedia?.('(display-mode: standalone)').matches || window.navigator.standalone === true;
+    setIosInstall(ios && !standalone);
+  }, []);
   const installApp = async () => {
-    if (!installEvent) return;
-    installEvent.prompt();
-    try { await installEvent.userChoice; } catch (e) { /* ignored */ }
-    setInstallEvent(null);
+    if (installEvent) {
+      installEvent.prompt();
+      try { await installEvent.userChoice; } catch (e) { /* ignored */ }
+      setInstallEvent(null);
+      return;
+    }
+    if (iosInstall) setIosHint((v) => !v);
   };
 
   // Share the current city: the native share sheet on a phone, otherwise the
@@ -2032,7 +2045,7 @@ export default function App() {
             <Pin className="w-4 h-4" /> <span className="hidden md:inline">Saved</span> 
             <span className="bg-cyan-400 text-black text-[10px] font-bold px-1.5 rounded-full">{savedLocations.length}</span>
           </button>
-          {installEvent && (
+          {(installEvent || iosInstall) && (
             <button
               onClick={installApp}
               title="Install app"
@@ -2044,6 +2057,27 @@ export default function App() {
           )}
         </div>
       </div>
+
+      {/* iOS Safari install hint */}
+      {iosHint && (
+        <div className="absolute top-24 left-4 right-4 md:left-auto md:right-4 md:w-80 z-20 bg-slate-950/85 backdrop-blur-xl border border-white/10 rounded-2xl p-4 text-xs text-slate-200 shadow-2xl">
+          <div className="flex items-start justify-between gap-2">
+            <p className="font-semibold text-white">Install StormSentinel</p>
+            <button
+              onClick={() => setIosHint(false)}
+              title="Close"
+              aria-label="Close"
+              className="text-slate-400 hover:text-white"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+          <p className="mt-1 leading-relaxed">
+            Tap the Share button in Safari’s toolbar, then choose{' '}
+            <span className="text-white font-semibold">Add to Home Screen</span>.
+          </p>
+        </div>
+      )}
 
       {/* City-not-found notice */}
       {notice && (
