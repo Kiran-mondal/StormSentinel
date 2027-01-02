@@ -797,6 +797,7 @@ function WindStreamlines({ field }) {
   const geo = useMemo(() => {
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(N * 2 * 3), 3));
+    g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(N * 2 * 3), 3));
     return g;
   }, []);
 
@@ -816,6 +817,7 @@ function WindStreamlines({ field }) {
     const d = dataRef.current;
     if (!d || !field) return;
     const pos = geo.attributes.position.array;
+    const col = geo.attributes.color.array;
     const SPEED = 8000; // visual speed-up: km/h -> degrees per second
     const TRAIL = 1.2; // seconds of wind the trail covers
     const spanLat = field.step * (field.nLat - 1);
@@ -861,14 +863,28 @@ function WindStreamlines({ field }) {
       pos[k * 6 + 3] = head[0];
       pos[k * 6 + 4] = head[1];
       pos[k * 6 + 5] = head[2];
+
+      // tint by wind speed: slow blue, fast warm white
+      const sp = Math.hypot(u, v);
+      const tt = Math.max(0, Math.min(1, sp / 60));
+      const cr = 0.35 + (1.0 - 0.35) * tt;
+      const cg = 0.62 + (0.95 - 0.62) * tt;
+      const cb = 0.95 + (0.7 - 0.95) * tt;
+      col[k * 6] = cr;
+      col[k * 6 + 1] = cg;
+      col[k * 6 + 2] = cb;
+      col[k * 6 + 3] = cr;
+      col[k * 6 + 4] = cg;
+      col[k * 6 + 5] = cb;
     }
     geo.attributes.position.needsUpdate = true;
+    geo.attributes.color.needsUpdate = true;
   });
 
   if (!field) return null;
   return (
     <lineSegments geometry={geo}>
-      <lineBasicMaterial color="#9fe8ff" transparent opacity={0.85} depthWrite={false} />
+      <lineBasicMaterial vertexColors transparent opacity={0.85} depthWrite={false} />
     </lineSegments>
   );
 }
