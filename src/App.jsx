@@ -2103,6 +2103,14 @@ export default function App() {
                 <div className="bg-white/5 border border-white/5 p-2.5 rounded-xl">
                   <p className="text-[9px] uppercase tracking-widest text-slate-400">Wind Speed</p>
                   <p className="text-white text-sm mt-1">{weatherData.wind} km/h</p>
+                  <div
+                    className="mt-2 h-1 rounded-full"
+                    style={{ background: 'linear-gradient(90deg, rgb(89,158,242), rgb(255,242,179))' }}
+                  />
+                  <div className="flex justify-between text-[8px] text-slate-400 mt-0.5">
+                    <span>0</span>
+                    <span>60+ km/h</span>
+                  </div>
                 </div>
                 <div className="bg-white/5 border border-white/5 p-2.5 rounded-xl">
                   <p className="text-[9px] uppercase tracking-widest text-slate-400">Status</p>
