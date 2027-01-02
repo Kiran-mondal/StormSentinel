@@ -9,7 +9,7 @@ import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { RGBELoader } from 'three/examples/jsm/loaders/RGBELoader.js';
 import { connectLightning, distanceKm, bearingDeg, compass } from './lightning';
-import { Zap, Pin, MapPin, Pencil, X, Copy, Check, Play, Pause, Share2 } from 'lucide-react';
+import { Zap, Pin, MapPin, Pencil, X, Copy, Check, Play, Pause, Share2, Download } from 'lucide-react';
 
 // The globe turns like the real Earth, at real time: one sidereal day per full
 // turn (86,164 s), no time lapse.
@@ -1705,6 +1705,24 @@ export default function App() {
     fetchWeather('', lat, lon, false);
   };
 
+  // Install as an app: the browser fires beforeinstallprompt when it is ready;
+  // the button then opens its install prompt.
+  const [installEvent, setInstallEvent] = useState(null);
+  useEffect(() => {
+    const onPrompt = (e) => {
+      e.preventDefault();
+      setInstallEvent(e);
+    };
+    window.addEventListener('beforeinstallprompt', onPrompt);
+    return () => window.removeEventListener('beforeinstallprompt', onPrompt);
+  }, []);
+  const installApp = async () => {
+    if (!installEvent) return;
+    installEvent.prompt();
+    try { await installEvent.userChoice; } catch (e) { /* ignored */ }
+    setInstallEvent(null);
+  };
+
   // Share the current city: the native share sheet on a phone, otherwise the
   // link goes to the clipboard.
   const [shared, setShared] = useState(false);
@@ -2014,6 +2032,16 @@ export default function App() {
             <Pin className="w-4 h-4" /> <span className="hidden md:inline">Saved</span> 
             <span className="bg-cyan-400 text-black text-[10px] font-bold px-1.5 rounded-full">{savedLocations.length}</span>
           </button>
+          {installEvent && (
+            <button
+              onClick={installApp}
+              title="Install app"
+              aria-label="Install app"
+              className="border px-4 py-2.5 rounded-xl transition text-sm font-medium shrink-0 flex items-center gap-2 backdrop-blur-xl bg-slate-950/60 border-white/10 text-white hover:bg-slate-950/80"
+            >
+              <Download className="w-4 h-4" />
+            </button>
+          )}
         </div>
       </div>
 
