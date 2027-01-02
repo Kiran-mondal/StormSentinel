@@ -691,6 +691,102 @@ function RadarLayer({ host, frames, index, center }) {
   );
 }
 
+// --- storm arrival estimate ------------------------------------------------
+// Each radar frame is shrunk to a 64 x 64 rain mask. The shift between the
+// first and the last mask is the storm's motion; a rain pixel that the motion
+// carries to the city gives the minutes until the rain arrives.
+const RADAR_MASK = 64;
+const radarMasks = new Map();
+
+function maskFromCanvas(canvas) {
+  const N = RADAR_MASK;
+  const c = document.createElement('canvas');
+  c.width = c.height = N;
+  const x = c.getContext('2d');
+  x.drawImage(canvas, 0, 0, N, N);
+  const d = x.getImageData(0, 0, N, N).data;
+  const m = new Uint8Array(N * N);
+  for (let i = 0, p = 0; i < d.length; i += 4, p++) m[p] = d[i + 3];
+  return m;
+}
+
+function bestShift(a, b, maxShift) {
+  const N = RADAR_MASK;
+  let best = -1, bx = 0, by = 0;
+  for (let dy = -maxShift; dy <= maxShift; dy++) {
+    for (let dx = -maxShift; dx <= maxShift; dx++) {
+      let s = 0;
+      for (let y = 0; y < N; y++) {
+        const yy = y + dy;
+        if (yy < 0 || yy >= N) continue;
+        const row = y * N;
+        const rowB = yy * N;
+        for (let x = 0; x < N; x++) {
+          const xx = x + dx;
+          if (xx < 0 || xx >= N) continue;
+          const v = a[row + x];
+          if (v) s += v * b[rowB + xx];
+        }
+      }
+      if (s > best) { best = s; bx = dx; by = dy; }
+    }
+  }
+  return { dx: bx, dy: by };
+}
+
+function estimateArrival(frames, masks, lat, lon) {
+  const N = RADAR_MASK;
+  const n = 2 ** RADAR_Z;
+  const t = tileFromLatLon(lat, lon, RADAR_Z);
+  const x0 = t.x - 1;
+  const y0 = t.y - 1;
+  const latRad = (lat * Math.PI) / 180;
+  const wx = ((lon + 180) / 360) * n;
+  const wy = ((1 - Math.log(Math.tan(latRad) + 1 / Math.cos(latRad)) / Math.PI) / 2) * n;
+  const cx = ((wx - x0) / RADAR_N) * N;
+  const cy = ((wy - y0) / RADAR_N) * N;
+
+  const last = masks[masks.length - 1];
+  if (!last) return null;
+
+  let rainCount = 0;
+  let raining = false;
+  for (let y = 0; y < N; y++) {
+    for (let x = 0; x < N; x++) {
+      if (last[y * N + x] < 40) continue;
+      rainCount++;
+      if (Math.hypot(x - cx, y - cy) <= 2) raining = true;
+    }
+  }
+  if (rainCount === 0) return { text: 'No rain nearby' };
+  if (raining) return { text: 'Raining now' };
+
+  const hours = (frames[frames.length - 1].time - frames[0].time) / 3600;
+  if (!(hours > 0)) return { text: 'Rain nearby' };
+  const { dx, dy } = bestShift(masks[0], last, 10);
+  const vx = dx / hours;
+  const vy = dy / hours;
+  const v2 = vx * vx + vy * vy;
+  if (v2 < 0.01) return { text: 'Rain nearby, not moving' };
+
+  let best = Infinity;
+  for (let y = 0; y < N; y++) {
+    for (let x = 0; x < N; x++) {
+      if (last[y * N + x] < 40) continue;
+      const px = x - cx;
+      const py = y - cy;
+      const tt = -(px * vx + py * vy) / v2;
+      if (tt <= 0 || tt > 3) continue;
+      const miss = Math.hypot(px + vx * tt, py + vy * tt);
+      if (miss > 2.5) continue;
+      if (tt < best) best = tt;
+    }
+  }
+  if (!isFinite(best)) return { text: 'Rain nearby, not heading your way' };
+  const mins = Math.max(5, Math.round((best * 60) / 5) * 5);
+  return { text: `Rain reaches you in about ${mins} min` };
+}
+
 // --- থ্রিডি পৃথিবী ও AR পপ-আপ ---
 const Earth = ({ weatherData, targetCoords, onGlobeClick, strikes, placePhoto, localTime, sun, faceTick, radar }) => {
   const earthRef = useRef();
@@ -1284,6 +1380,7 @@ export default function App() {
   const [radarFrames, setRadarFrames] = useState([]);
   const [radarIndex, setRadarIndex] = useState(0);
   const [radarPlaying, setRadarPlaying] = useState(false); // play only when asked
+  const [radarArrival, setRadarArrival] = useState(null);
 
   // RainViewer: the radar frames of the last two hours (about 13 of them).
   useEffect(() => {
@@ -1302,6 +1399,36 @@ export default function App() {
       .catch(() => {});
     return () => { alive = false; };
   }, []);
+
+  // Storm arrival: the last five radar frames are shrunk to rain masks and the
+  // motion between them says when the rain reaches the city.
+  useEffect(() => {
+    if (!radarHost || radarFrames.length < 3 || !targetCoords) {
+      setRadarArrival(null);
+      return;
+    }
+    let alive = true;
+    const frames = radarFrames.slice(-5);
+    const t = tileFromLatLon(targetCoords.lat, targetCoords.lon, RADAR_Z);
+    const blockKey = `${t.x}|${t.y}`;
+    (async () => {
+      const masks = [];
+      for (const f of frames) {
+        const key = `${f.path}|${blockKey}`;
+        let m = radarMasks.get(key);
+        if (!m) {
+          const tex = await buildRadarPatch(radarHost, f.path, targetCoords.lat, targetCoords.lon);
+          m = maskFromCanvas(tex.image);
+          radarMasks.set(key, m);
+          tex.dispose();
+        }
+        masks.push(m);
+      }
+      if (!alive) return;
+      setRadarArrival(estimateArrival(frames, masks, targetCoords.lat, targetCoords.lon));
+    })();
+    return () => { alive = false; };
+  }, [radarHost, radarFrames, targetCoords]);
 
   // play the frames one after another
   useEffect(() => {
@@ -1887,6 +2014,9 @@ export default function App() {
                     ? new Date(radarFrames[radarIndex].time * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
                     : 'Loading radar…'}
                 </p>
+                {radarArrival && (
+                  <p className="text-[10px] text-cyan-200 mt-0.5">{radarArrival.text}</p>
+                )}
                 {radarFrames.length > 1 && (
                   <input
                     type="range"
